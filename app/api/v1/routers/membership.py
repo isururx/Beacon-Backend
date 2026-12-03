@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_auth_user, get_current_profile
+from app.api.deps import get_current_auth_user, get_current_profile, is_system_admin
 from app.core.database import get_db
 from app.models.membership_application import MembershipApplication
 from app.models.user_profile import UserProfile
@@ -13,19 +13,18 @@ from app.schemas.membership import MembershipApplicationCreate, MembershipApplic
 router = APIRouter()
 
 
-
-
 @router.get("/me")
 async def get_my_profile(
     profile: UserProfile = Depends(get_current_profile),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Return the authenticated user's Beacon profile and portal access flags."""
+    """Return the authenticated user's Beacon profile and current database-backed admin status."""
     return {
         "id": str(profile.id),
         "email": profile.email,
         "full_name": profile.full_name,
         "role": profile.role,
-        "is_admin": profile.is_admin,
+        "is_admin": await is_system_admin(profile.id, db),
     }
 
 
@@ -51,24 +50,14 @@ async def submit_my_application(
         )
 
     profile = await db.get(UserProfile, auth_user_id)
-    full_name = " ".join(
-        part for part in [payload.first_name, payload.middle_name, payload.last_name] if part
-    )
+    full_name = " ".join(part for part in [payload.first_name, payload.middle_name, payload.last_name] if part)
     if profile is None:
         profile = UserProfile(
-            id=auth_user_id,
-            email=email,
-            name_with_initials=payload.name_with_initials,
-            first_name=payload.first_name,
-            middle_name=payload.middle_name,
-            last_name=payload.last_name,
-            full_name=full_name,
-            phone=payload.phone,
-            role=None,
-            account_status="active",
+            id=auth_user_id, email=email, name_with_initials=payload.name_with_initials,
+            first_name=payload.first_name, middle_name=payload.middle_name, last_name=payload.last_name,
+            full_name=full_name, phone=payload.phone, role=None, account_status="active",
         )
         db.add(profile)
-        # Ensure the referenced user profile exists before inserting the application.
         await db.flush()
     else:
         profile.name_with_initials = payload.name_with_initials
@@ -79,12 +68,8 @@ async def submit_my_application(
         profile.phone = payload.phone
 
     application = MembershipApplication(
-        applicant_id=auth_user_id,
-        student_id=payload.student_id,
-        faculty=payload.faculty,
-        academic_year=payload.academic_year,
-        motivation=payload.motivation,
-        status="pending",
+        applicant_id=auth_user_id, student_id=payload.student_id, faculty=payload.faculty,
+        academic_year=payload.academic_year, motivation=payload.motivation, status="pending",
     )
     db.add(application)
     await db.commit()
@@ -106,9 +91,5 @@ async def get_my_application(
     )
     if application is None:
         raise HTTPException(status_code=404, detail="No membership application found")
-
     profile = await db.get(UserProfile, auth_user_id)
-    return MembershipApplicationStatus(
-        application=application,
-        member_role=profile.role if profile else None,
-    )
+    return MembershipApplicationStatus(application=application, member_role=profile.role if profile else None)
