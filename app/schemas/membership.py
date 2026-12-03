@@ -10,7 +10,7 @@ class MembershipApplicationCreate(BaseModel):
     first_name: str = Field(min_length=1, max_length=80)
     middle_name: Optional[str] = Field(default=None, max_length=80)
     last_name: str = Field(min_length=1, max_length=80)
-    phone: str = Field(min_length=13, max_length=13)
+    phone: str = Field(min_length=12, max_length=12)
     student_id: str = Field(min_length=1, max_length=40)
     faculty: str = Field(min_length=2, max_length=160)
     academic_year: Literal["1st Year", "2nd Year", "3rd Year", "4th Year"]
