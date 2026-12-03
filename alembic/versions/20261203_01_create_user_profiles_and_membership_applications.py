@@ -26,7 +26,6 @@ def upgrade() -> None:
         sa.Column("account_status", sa.String(length=30), server_default="active", nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("email", name="uq_user_profiles_email"),
     )
     op.create_index("ix_user_profiles_email", "user_profiles", ["email"], unique=True)
 
@@ -47,9 +46,13 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.ForeignKeyConstraint(["applicant_id"], ["user_profiles.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["reviewed_by"], ["user_profiles.id"], ondelete="SET NULL"),
-        sa.UniqueConstraint("applicant_id", name="uq_membership_applications_applicant_id"),
     )
-    op.create_index("ix_membership_applications_applicant_id", "membership_applications", ["applicant_id"])
+    op.create_index(
+        "ix_membership_applications_applicant_id",
+        "membership_applications",
+        ["applicant_id"],
+        unique=True,
+    )
     op.create_index("ix_membership_applications_status", "membership_applications", ["status"])
 
 
