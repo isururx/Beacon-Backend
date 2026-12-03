@@ -16,14 +16,13 @@ class MembershipApplication(TimestampMixin, Base):
     applicant_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("user_profiles.id", ondelete="CASCADE"),
-        unique=True,
         nullable=False,
         index=True,
     )
     student_id: Mapped[str] = mapped_column(String(40), nullable=False)
     faculty: Mapped[str] = mapped_column(String(160), nullable=False)
     academic_year: Mapped[str] = mapped_column(String(30), nullable=False)
-    motivation: Mapped[str] = mapped_column(Text, nullable=False)
+    motivation: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="pending", nullable=False, index=True)
     review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     reviewed_by: Mapped[Optional[UUID]] = mapped_column(
