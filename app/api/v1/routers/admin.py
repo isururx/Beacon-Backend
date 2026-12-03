@@ -213,7 +213,7 @@ async def list_membership_applications(
 @router.post("/membership-applications/{application_id}/approve", response_model=ApplicantSummary)
 async def approve_membership_application(
     application_id: UUID,
-    reviewer: UserProfile = Depends(require_function("membership_application_review")),
+    reviewer: UserProfile | Admin = Depends(require_function("membership_application_review")),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
