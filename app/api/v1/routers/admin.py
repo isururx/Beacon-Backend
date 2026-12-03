@@ -102,7 +102,7 @@ async def list_functions(
 @router.get("/functions/{function_key}/assignments", response_model=list[FunctionAssignmentRead])
 async def list_function_assignments(
     function_key: str,
-    _admin: UserProfile = Depends(require_admin),
+    _admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     function = await db.scalar(select(SystemFunction).where(SystemFunction.key == function_key))
@@ -123,7 +123,7 @@ async def list_function_assignments(
 async def assign_function(
     function_key: str,
     payload: FunctionAssignmentCreate,
-    admin: UserProfile = Depends(require_admin),
+    admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     function = await db.scalar(
@@ -157,7 +157,7 @@ async def assign_function(
 async def remove_function_assignment(
     function_key: str,
     member_id: UUID,
-    _admin: UserProfile = Depends(require_admin),
+    _admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     function = await db.scalar(select(SystemFunction).where(SystemFunction.key == function_key))
