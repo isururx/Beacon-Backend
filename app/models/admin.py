@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,6 +30,7 @@ class AdminAuditLog(Base):
 
     __tablename__ = "admin_audit_logs"
     __table_args__ = (
+        CheckConstraint("(admin_id IS NOT NULL AND member_actor_id IS NULL) OR (admin_id IS NULL AND member_actor_id IS NOT NULL)", name="ck_admin_audit_logs_exactly_one_actor"),
         Index("ix_admin_audit_logs_admin_created", "admin_id", "created_at"),
         Index("ix_admin_audit_logs_member_created", "member_actor_id", "created_at"),
         Index("ix_admin_audit_logs_action_created", "action", "created_at"),
