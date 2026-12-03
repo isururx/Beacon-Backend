@@ -1,7 +1,7 @@
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import String
+from sqlalchemy import Boolean, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
@@ -20,6 +20,7 @@ class UserProfile(TimestampMixin, Base):
     full_name: Mapped[str] = mapped_column(String(240), nullable=False)
     phone: Mapped[str] = mapped_column(String(13), nullable=False)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(2048), nullable=True)
-    # Roles are assigned internally; public registration never accepts a role.
+    # Organizational role and system administrator privilege are deliberately separate.
     role: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     account_status: Mapped[str] = mapped_column(String(30), default="active", nullable=False)
