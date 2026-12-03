@@ -36,7 +36,7 @@ class MembershipApplicationCreate(BaseModel):
     @classmethod
     def validate_sri_lankan_mobile(cls, value: str) -> str:
         import re
-        if not re.fullmatch(r"\\+94[0-9]{9}", value):
+        if not re.fullmatch(r"\+94[0-9]{9}", value):
             raise ValueError("Enter a valid Sri Lankan mobile number in +94XXXXXXXXX format")
         return value
 
