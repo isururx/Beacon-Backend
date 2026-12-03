@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin, require_function
 from app.core.database import get_db
+from app.models.admin import AdminAuditLog
 from app.models.membership_application import MembershipApplication
 from app.models.system_function import FunctionAssignment, SystemFunction
 from app.models.user_profile import UserProfile
@@ -18,6 +19,58 @@ from app.schemas.admin import (
 router = APIRouter()
 
 
+
+def record_admin_action(
+    db: AsyncSession,
+    actor_id: UUID,
+    action: str,
+    target_type: str,
+    target_id: UUID | str | None = None,
+    details: dict | None = None,
+) -> None:
+    """Add an audit event to the same transaction as the operation."""
+    db.add(AdminAuditLog(
+        actor_id=actor_id,
+        action=action,
+        target_type=target_type,
+        target_id=str(target_id) if target_id is not None else None,
+        details=details or {},
+    ))
+
+
+@router.get("/audit-logs")
+async def list_admin_audit_logs(
+    limit: int = 100,
+    offset: int = 0,
+    _admin: UserProfile = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """System-admin-only, newest-first audit log feed."""
+    if limit < 1 or limit > 500 or offset < 0:
+        raise HTTPException(status_code=422, detail="Invalid pagination")
+    rows = await db.execute(
+        select(AdminAuditLog, UserProfile)
+        .join(UserProfile, UserProfile.id == AdminAuditLog.actor_id)
+        .order_by(AdminAuditLog.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return [
+        {
+            "id": log.id,
+            "actor_id": log.actor_id,
+            "actor_name": actor.full_name,
+            "actor_email": actor.email,
+            "action": log.action,
+            "target_type": log.target_type,
+            "target_id": log.target_id,
+            "details": log.details,
+            "ip_address": log.ip_address,
+            "user_agent": log.user_agent,
+            "created_at": log.created_at,
+        }
+        for log, actor in rows.all()
+    ]
 
 
 @router.get("/members")
@@ -91,6 +144,7 @@ async def assign_function(
         function_id=function.id, member_id=member.id, assigned_by=admin.id
     )
     db.add(assignment)
+    record_admin_action(db, admin.id, "function.assignment.created", "function_assignment", assignment.id, {"function_key": function_key, "member_id": str(member.id)})
     await db.commit()
     await db.refresh(assignment)
     return assignment
@@ -114,6 +168,7 @@ async def remove_function_assignment(
     )
     if assignment is None:
         raise HTTPException(status_code=404, detail="Function assignment not found")
+    record_admin_action(db, _admin.id, "function.assignment.removed", "function_assignment", assignment.id, {"function_key": function_key, "member_id": str(member_id)})
     await db.delete(assignment)
     await db.commit()
 
@@ -175,6 +230,7 @@ async def approve_membership_application(
         raise HTTPException(status_code=404, detail="Applicant profile not found")
     profile.role = "Club Member"
     application = await db.get(MembershipApplication, application_id)
+    record_admin_action(db, reviewer.id, "membership.application.approved", "membership_application", application_id, {"applicant_id": str(applicant_id), "new_member_role": "Club Member"})
     await db.commit()
     return ApplicantSummary(
         id=application.id, email=profile.email, name_with_initials=profile.name_with_initials,
@@ -210,6 +266,7 @@ async def reject_membership_application(
         raise HTTPException(status_code=409, detail="This application is no longer pending")
     profile = await db.get(UserProfile, applicant_id)
     application = await db.get(MembershipApplication, application_id)
+    record_admin_action(db, reviewer.id, "membership.application.rejected", "membership_application", application_id, {"applicant_id": str(applicant_id), "rejection_reason": reason})
     await db.commit()
     return ApplicantSummary(
         id=application.id, email=profile.email, name_with_initials=profile.name_with_initials,
