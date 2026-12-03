@@ -52,6 +52,8 @@ async def submit_my_application(
             account_status="active",
         )
         db.add(profile)
+        # Ensure the referenced user profile exists before inserting the application.
+        await db.flush()
     else:
         profile.name_with_initials = payload.name_with_initials
         profile.first_name = payload.first_name
