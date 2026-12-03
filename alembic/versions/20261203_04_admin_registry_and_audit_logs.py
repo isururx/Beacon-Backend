@@ -75,7 +75,6 @@ def downgrade() -> None:
     op.drop_column("membership_applications", "reviewed_by_admin_id")
     op.drop_constraint("fk_function_assignments_assigned_by_admin_id_admins", "function_assignments", type_="foreignkey")
     op.drop_column("function_assignments", "assigned_by_admin_id")
-    op.alter_column("function_assignments", "assigned_by", existing_type=postgresql.UUID(as_uuid=True), nullable=False)
     op.drop_index("ix_admin_audit_logs_target", table_name="admin_audit_logs")
     op.drop_index("ix_admin_audit_logs_action_created", table_name="admin_audit_logs")
     op.drop_index("ix_admin_audit_logs_member_created", table_name="admin_audit_logs")
