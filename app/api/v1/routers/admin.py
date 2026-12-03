@@ -247,7 +247,7 @@ async def approve_membership_application(
 async def reject_membership_application(
     application_id: UUID,
     payload: ApplicationDecision,
-    reviewer: UserProfile = Depends(require_function("membership_application_review")),
+    reviewer: UserProfile | Admin = Depends(require_function("membership_application_review")),
     db: AsyncSession = Depends(get_db),
 ):
     reason = (payload.rejection_reason or "").strip()
@@ -258,7 +258,8 @@ async def reject_membership_application(
         .where(MembershipApplication.id == application_id, MembershipApplication.status == "pending")
         .values(
             status="rejected", review_note=reason,
-            reviewed_by=reviewer.id if isinstance(reviewer, UserProfile) else None,\n            reviewed_by_admin_id=reviewer.id if isinstance(reviewer, Admin) else None, reviewed_at=datetime.now(timezone.utc),
+            reviewed_by=reviewer.id if isinstance(reviewer, UserProfile) else None,
+            reviewed_by_admin_id=reviewer.id if isinstance(reviewer, Admin) else None, reviewed_at=datetime.now(timezone.utc),
         )
         .returning(MembershipApplication.applicant_id)
     )
