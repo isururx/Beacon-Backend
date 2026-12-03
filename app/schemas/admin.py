@@ -34,7 +34,8 @@ class FunctionAssignmentRead(BaseModel):
     id: UUID
     function_id: UUID
     member_id: UUID
-    assigned_by: UUID
+    assigned_by: Optional[UUID] = None
+    assigned_by_admin_id: Optional[UUID] = None
     created_at: datetime
 
 
