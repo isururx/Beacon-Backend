@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.models.admin import Admin
 from app.models.system_function import FunctionAssignment, SystemFunction
 from app.models.user_profile import UserProfile
 
@@ -48,8 +49,15 @@ async def get_current_profile(
     return profile
 
 
-async def require_admin(profile: UserProfile = Depends(get_current_profile)) -> UserProfile:
-    if not profile.is_admin:
+async def is_system_admin(profile_id: UUID, db: AsyncSession) -> bool:
+    return await db.scalar(select(Admin.user_id).where(Admin.user_id == profile_id).limit(1)) is not None
+
+
+async def require_admin(
+    profile: UserProfile = Depends(get_current_profile),
+    db: AsyncSession = Depends(get_db),
+) -> UserProfile:
+    if not await is_system_admin(profile.id, db):
         raise HTTPException(status_code=403, detail="Administrator access required")
     return profile
 
@@ -59,7 +67,8 @@ def require_function(function_key: str):
         profile: UserProfile = Depends(get_current_profile),
         db: AsyncSession = Depends(get_db),
     ) -> UserProfile:
-        if profile.is_admin:
+        # System administrators bypass function assignments; ordinary members do not.
+        if await is_system_admin(profile.id, db):
             return profile
         assignment = await db.scalar(
             select(FunctionAssignment.id)
