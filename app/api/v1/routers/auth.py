@@ -120,7 +120,7 @@ async def current_identity(
             "username": admin.username,
             "email": admin.email,
             "full_name": admin.full_name,
-            "role": "System administrator",
+            "role": None,
             "is_admin": True,
         }
     profile = await get_current_profile_from_token(credentials.credentials, db)
