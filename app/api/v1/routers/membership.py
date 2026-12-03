@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_auth_user
+from app.api.deps import get_current_auth_user, get_current_profile
 from app.core.database import get_db
 from app.models.membership_application import MembershipApplication
 from app.models.user_profile import UserProfile
@@ -13,7 +13,21 @@ from app.schemas.membership import MembershipApplicationCreate, MembershipApplic
 router = APIRouter()
 
 
-@router.post("/applications/me", response_model=MembershipApplicationRead, status_code=status.HTTP_201_CREATED)
+
+
+@router.get("/me")
+async def get_my_profile(
+    profile: UserProfile = Depends(get_current_profile),
+):
+    """Return the authenticated user's Beacon profile and portal access flags."""
+    return {
+        "id": str(profile.id),
+        "email": profile.email,
+        "full_name": profile.full_name,
+        "role": profile.role,
+        "is_admin": profile.is_admin,
+    }
+\n@router.post("/applications/me", response_model=MembershipApplicationRead, status_code=status.HTTP_201_CREATED)
 async def submit_my_application(
     payload: MembershipApplicationCreate,
     auth_user: dict = Depends(get_current_auth_user),
