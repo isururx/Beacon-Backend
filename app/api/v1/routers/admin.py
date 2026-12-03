@@ -18,6 +18,23 @@ from app.schemas.admin import (
 router = APIRouter()
 
 
+
+
+@router.get("/members")
+async def list_members(
+    _admin: UserProfile = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.scalars(
+        select(UserProfile)
+        .where(UserProfile.role.is_not(None), UserProfile.account_status == "active")
+        .order_by(UserProfile.full_name.asc())
+    )
+    return [
+        {"id": member.id, "full_name": member.full_name, "email": member.email, "role": member.role}
+        for member in result.all()
+    ]
+
 @router.get("/functions", response_model=list[FunctionRead])
 async def list_functions(
     _admin: UserProfile = Depends(require_admin),
