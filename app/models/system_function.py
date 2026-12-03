@@ -28,6 +28,9 @@ class FunctionAssignment(TimestampMixin, Base):
     member_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("user_profiles.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    assigned_by: Mapped[UUID] = mapped_column(
-        PG_UUID(as_uuid=True), ForeignKey("user_profiles.id", ondelete="RESTRICT"), nullable=False
+    assigned_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("user_profiles.id", ondelete="RESTRICT"), nullable=True
+    )
+    assigned_by_admin_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("admins.id", ondelete="RESTRICT"), nullable=True
     )

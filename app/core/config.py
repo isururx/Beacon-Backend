@@ -7,27 +7,18 @@ class Settings(BaseSettings):
     APP_NAME: str = "Colombo Beacon API"
     APP_ENV: str = "development"
     API_V1_PREFIX: str = "/api/v1"
-
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
-
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     DATABASE_URL: str = ""
+    ADMIN_JWT_SECRET: str = ""
+    ADMIN_JWT_EXPIRE_MINUTES: int = 480
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        case_sensitive=True,
-        extra="ignore",
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=True, extra="ignore")
 
     @property
     def cors_origins(self) -> list[str]:
-        return [
-            origin.strip()
-            for origin in self.CORS_ORIGINS.split(",")
-            if origin.strip()
-        ]
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
 
 
 @lru_cache

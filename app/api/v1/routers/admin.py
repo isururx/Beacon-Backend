@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin, require_function
 from app.core.database import get_db
+from app.models.admin import Admin, AdminAuditLog
 from app.models.membership_application import MembershipApplication
 from app.models.system_function import FunctionAssignment, SystemFunction
 from app.models.user_profile import UserProfile
@@ -19,10 +20,64 @@ router = APIRouter()
 
 
 
+def record_admin_action(
+    db: AsyncSession,
+    actor: Admin | UserProfile,
+    action: str,
+    target_type: str,
+    target_id: UUID | str | None = None,
+    details: dict | None = None,
+) -> None:
+    """Write an audit event in the same transaction as the operation."""
+    is_admin_actor = isinstance(actor, Admin)
+    db.add(AdminAuditLog(
+        admin_id=actor.id if is_admin_actor else None,
+        member_actor_id=None if is_admin_actor else actor.id,
+        actor_label=actor.full_name if is_admin_actor else f"{actor.full_name} ({actor.email})",
+        action=action,
+        target_type=target_type,
+        target_id=str(target_id) if target_id is not None else None,
+        details=details or {},
+    ))
+
+
+@router.get("/audit-logs")
+async def list_admin_audit_logs(
+    limit: int = 100,
+    offset: int = 0,
+    _admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    if limit < 1 or limit > 500 or offset < 0:
+        raise HTTPException(status_code=422, detail="Invalid pagination")
+    rows = await db.execute(
+        select(AdminAuditLog, Admin, UserProfile)
+        .outerjoin(Admin, Admin.id == AdminAuditLog.admin_id)
+        .outerjoin(UserProfile, UserProfile.id == AdminAuditLog.member_actor_id)
+        .order_by(AdminAuditLog.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return [
+        {
+            "id": log.id,
+            "actor_name": admin.full_name if admin else (member.full_name if member else log.actor_label),
+            "actor_email": admin.email if admin else (member.email if member else None),
+            "actor_type": "admin" if admin else "member_reviewer",
+            "action": log.action,
+            "target_type": log.target_type,
+            "target_id": log.target_id,
+            "details": log.details,
+            "ip_address": log.ip_address,
+            "user_agent": log.user_agent,
+            "created_at": log.created_at,
+        }
+        for log, admin, member in rows.all()
+    ]
 
 @router.get("/members")
 async def list_members(
-    _admin: UserProfile = Depends(require_admin),
+    _admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.scalars(
@@ -37,7 +92,7 @@ async def list_members(
 
 @router.get("/functions", response_model=list[FunctionRead])
 async def list_functions(
-    _admin: UserProfile = Depends(require_admin),
+    _admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.scalars(select(SystemFunction).order_by(SystemFunction.name))
@@ -47,7 +102,7 @@ async def list_functions(
 @router.get("/functions/{function_key}/assignments", response_model=list[FunctionAssignmentRead])
 async def list_function_assignments(
     function_key: str,
-    _admin: UserProfile = Depends(require_admin),
+    _admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     function = await db.scalar(select(SystemFunction).where(SystemFunction.key == function_key))
@@ -68,7 +123,7 @@ async def list_function_assignments(
 async def assign_function(
     function_key: str,
     payload: FunctionAssignmentCreate,
-    admin: UserProfile = Depends(require_admin),
+    admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     function = await db.scalar(
@@ -88,9 +143,11 @@ async def assign_function(
     if existing:
         return existing
     assignment = FunctionAssignment(
-        function_id=function.id, member_id=member.id, assigned_by=admin.id
+        function_id=function.id, member_id=member.id, assigned_by=None, assigned_by_admin_id=admin.id
     )
     db.add(assignment)
+    await db.flush()
+    record_admin_action(db, admin, "function.assignment.created", "function_assignment", assignment.id, {"function_key": function_key, "member_id": str(member.id)})
     await db.commit()
     await db.refresh(assignment)
     return assignment
@@ -100,7 +157,7 @@ async def assign_function(
 async def remove_function_assignment(
     function_key: str,
     member_id: UUID,
-    _admin: UserProfile = Depends(require_admin),
+    _admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     function = await db.scalar(select(SystemFunction).where(SystemFunction.key == function_key))
@@ -114,6 +171,7 @@ async def remove_function_assignment(
     )
     if assignment is None:
         raise HTTPException(status_code=404, detail="Function assignment not found")
+    record_admin_action(db, _admin, "function.assignment.removed", "function_assignment", assignment.id, {"function_key": function_key, "member_id": str(member_id)})
     await db.delete(assignment)
     await db.commit()
 
@@ -121,7 +179,7 @@ async def remove_function_assignment(
 @router.get("/membership-applications", response_model=list[ApplicantSummary])
 async def list_membership_applications(
     status_filter: str = "pending",
-    _reviewer: UserProfile = Depends(require_function("membership_application_review")),
+    _reviewer: UserProfile | Admin = Depends(require_function("membership_application_review")),
     db: AsyncSession = Depends(get_db),
 ):
     allowed = {"pending", "approved", "rejected", "withdrawn"}
@@ -156,13 +214,13 @@ async def list_membership_applications(
 @router.post("/membership-applications/{application_id}/approve", response_model=ApplicantSummary)
 async def approve_membership_application(
     application_id: UUID,
-    reviewer: UserProfile = Depends(require_function("membership_application_review")),
+    reviewer: UserProfile | Admin = Depends(require_function("membership_application_review")),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
         update(MembershipApplication)
         .where(MembershipApplication.id == application_id, MembershipApplication.status == "pending")
-        .values(status="approved", reviewed_by=reviewer.id, reviewed_at=datetime.now(timezone.utc))
+        .values(status="approved", reviewed_by=reviewer.id if isinstance(reviewer, UserProfile) else None, reviewed_by_admin_id=reviewer.id if isinstance(reviewer, Admin) else None, reviewed_at=datetime.now(timezone.utc))
         .returning(MembershipApplication.applicant_id)
     )
     applicant_id = result.scalar_one_or_none()
@@ -175,6 +233,7 @@ async def approve_membership_application(
         raise HTTPException(status_code=404, detail="Applicant profile not found")
     profile.role = "Club Member"
     application = await db.get(MembershipApplication, application_id)
+    record_admin_action(db, reviewer, "membership.application.approved", "membership_application", application_id, {"applicant_id": str(applicant_id), "new_member_role": "Club Member"})
     await db.commit()
     return ApplicantSummary(
         id=application.id, email=profile.email, name_with_initials=profile.name_with_initials,
@@ -189,7 +248,7 @@ async def approve_membership_application(
 async def reject_membership_application(
     application_id: UUID,
     payload: ApplicationDecision,
-    reviewer: UserProfile = Depends(require_function("membership_application_review")),
+    reviewer: UserProfile | Admin = Depends(require_function("membership_application_review")),
     db: AsyncSession = Depends(get_db),
 ):
     reason = (payload.rejection_reason or "").strip()
@@ -200,7 +259,8 @@ async def reject_membership_application(
         .where(MembershipApplication.id == application_id, MembershipApplication.status == "pending")
         .values(
             status="rejected", review_note=reason,
-            reviewed_by=reviewer.id, reviewed_at=datetime.now(timezone.utc),
+            reviewed_by=reviewer.id if isinstance(reviewer, UserProfile) else None,
+            reviewed_by_admin_id=reviewer.id if isinstance(reviewer, Admin) else None, reviewed_at=datetime.now(timezone.utc),
         )
         .returning(MembershipApplication.applicant_id)
     )
@@ -210,6 +270,7 @@ async def reject_membership_application(
         raise HTTPException(status_code=409, detail="This application is no longer pending")
     profile = await db.get(UserProfile, applicant_id)
     application = await db.get(MembershipApplication, application_id)
+    record_admin_action(db, reviewer, "membership.application.rejected", "membership_application", application_id, {"applicant_id": str(applicant_id), "rejection_reason": reason})
     await db.commit()
     return ApplicantSummary(
         id=application.id, email=profile.email, name_with_initials=profile.name_with_initials,
