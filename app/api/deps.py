@@ -5,7 +5,7 @@ import httpx
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -17,7 +17,7 @@ from app.models.user_profile import UserProfile
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def _decode_admin_token(token: str) -> dict[str, Any] | None:
+def decode_admin_token(token: str) -> dict[str, Any] | None:
     if not settings.ADMIN_JWT_SECRET:
         return None
     try:
@@ -35,7 +35,7 @@ async def get_current_admin(
 ) -> Admin:
     if credentials is None:
         raise HTTPException(status_code=401, detail="Authentication required")
-    claims = _decode_admin_token(credentials.credentials)
+    claims = decode_admin_token(credentials.credentials)
     if claims is None:
         raise HTTPException(status_code=401, detail="Invalid or expired administrator session")
     try:
@@ -53,10 +53,10 @@ async def get_current_auth_user(
 ) -> dict[str, Any]:
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-    if _decode_admin_token(credentials.credentials) is not None:
+    if decode_admin_token(credentials.credentials) is not None:
         raise HTTPException(status_code=403, detail="This endpoint is for member accounts")
     if not settings.SUPABASE_URL or not settings.SUPABASE_ANON_KEY:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication is not configured")
+        raise HTTPException(status_code=503, detail="Authentication is not configured")
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.get(
@@ -83,27 +83,31 @@ async def get_current_profile(
     return profile
 
 
-async def require_admin(
-    admin: Admin = Depends(get_current_admin),
-) -> Admin:
+async def require_admin(admin: Admin = Depends(get_current_admin)) -> Admin:
     return admin
 
 
 def require_function(function_key: str):
     async def dependency(
         credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-        profile: UserProfile | None = Depends(get_current_profile),
         db: AsyncSession = Depends(get_db),
     ) -> UserProfile | Admin:
-        # Independent system administrators bypass member function assignments.
-        if credentials and _decode_admin_token(credentials.credentials) is not None:
-            claims = _decode_admin_token(credentials.credentials)
-            admin = await db.get(Admin, UUID(claims["sub"]))
+        if credentials is None:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        claims = decode_admin_token(credentials.credentials)
+        if claims is not None:
+            try:
+                admin = await db.get(Admin, UUID(claims["sub"]))
+            except (ValueError, TypeError):
+                admin = None
             if admin is None or not admin.is_active:
                 raise HTTPException(status_code=401, detail="Administrator account is inactive")
             return admin
-        if profile is None:
-            raise HTTPException(status_code=401, detail="Authentication required")
+
+        user = await get_current_auth_user(credentials)
+        profile = await db.get(UserProfile, UUID(user["id"]))
+        if profile is None or profile.account_status != "active":
+            raise HTTPException(status_code=403, detail="An active Beacon profile is required")
         assignment = await db.scalar(
             select(FunctionAssignment.id)
             .join(SystemFunction, SystemFunction.id == FunctionAssignment.function_id)
