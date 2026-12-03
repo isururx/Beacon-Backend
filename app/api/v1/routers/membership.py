@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_auth_user
@@ -22,33 +22,50 @@ async def submit_my_application(
     auth_user_id = UUID(auth_user["id"])
     email = auth_user["email"].strip().lower()
 
-    existing = await db.scalar(
-        select(MembershipApplication).where(MembershipApplication.applicant_id == auth_user_id)
+    latest = await db.scalar(
+        select(MembershipApplication)
+        .where(MembershipApplication.applicant_id == auth_user_id)
+        .order_by(desc(MembershipApplication.submitted_at))
+        .limit(1)
     )
-    if existing:
-        raise HTTPException(status_code=409, detail="A membership application already exists for this account")
+    if latest and latest.status in {"pending", "approved"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already have an active or approved membership application.",
+        )
 
     profile = await db.get(UserProfile, auth_user_id)
+    full_name = " ".join(
+        part for part in [payload.first_name, payload.middle_name, payload.last_name] if part
+    )
     if profile is None:
         profile = UserProfile(
             id=auth_user_id,
             email=email,
-            full_name=payload.full_name.strip(),
-            phone=payload.phone.strip() if payload.phone else None,
+            name_with_initials=payload.name_with_initials,
+            first_name=payload.first_name,
+            middle_name=payload.middle_name,
+            last_name=payload.last_name,
+            full_name=full_name,
+            phone=payload.phone,
             role=None,
             account_status="active",
         )
         db.add(profile)
     else:
-        profile.full_name = payload.full_name.strip()
-        profile.phone = payload.phone.strip() if payload.phone else None
+        profile.name_with_initials = payload.name_with_initials
+        profile.first_name = payload.first_name
+        profile.middle_name = payload.middle_name
+        profile.last_name = payload.last_name
+        profile.full_name = full_name
+        profile.phone = payload.phone
 
     application = MembershipApplication(
         applicant_id=auth_user_id,
-        student_id=payload.student_id.strip(),
-        faculty=payload.faculty.strip(),
-        academic_year=payload.academic_year.strip(),
-        motivation=payload.motivation.strip(),
+        student_id=payload.student_id,
+        faculty=payload.faculty,
+        academic_year=payload.academic_year,
+        motivation=payload.motivation,
         status="pending",
     )
     db.add(application)
@@ -64,7 +81,10 @@ async def get_my_application(
 ):
     auth_user_id = UUID(auth_user["id"])
     application = await db.scalar(
-        select(MembershipApplication).where(MembershipApplication.applicant_id == auth_user_id)
+        select(MembershipApplication)
+        .where(MembershipApplication.applicant_id == auth_user_id)
+        .order_by(desc(MembershipApplication.submitted_at))
+        .limit(1)
     )
     if application is None:
         raise HTTPException(status_code=404, detail="No membership application found")
