@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_auth_user, get_current_profile, is_system_admin
+from app.api.deps import get_current_auth_user, get_current_profile
 from app.core.database import get_db
 from app.models.membership_application import MembershipApplication
 from app.models.user_profile import UserProfile
@@ -16,7 +16,6 @@ router = APIRouter()
 @router.get("/me")
 async def get_my_profile(
     profile: UserProfile = Depends(get_current_profile),
-    db: AsyncSession = Depends(get_db),
 ):
     """Return the authenticated user's Beacon profile and current database-backed admin status."""
     return {
@@ -24,7 +23,7 @@ async def get_my_profile(
         "email": profile.email,
         "full_name": profile.full_name,
         "role": profile.role,
-        "is_admin": await is_system_admin(profile.id, db),
+        "is_admin": False,
     }
 
 
