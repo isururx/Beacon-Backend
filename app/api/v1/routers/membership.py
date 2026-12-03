@@ -27,7 +27,9 @@ async def get_my_profile(
         "role": profile.role,
         "is_admin": profile.is_admin,
     }
-\n@router.post("/applications/me", response_model=MembershipApplicationRead, status_code=status.HTTP_201_CREATED)
+
+
+@router.post("/applications/me", response_model=MembershipApplicationRead, status_code=status.HTTP_201_CREATED)
 async def submit_my_application(
     payload: MembershipApplicationCreate,
     auth_user: dict = Depends(get_current_auth_user),
