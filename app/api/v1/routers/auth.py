@@ -4,14 +4,14 @@ from uuid import UUID
 import httpx
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import bearer_scheme, decode_admin_token, get_current_admin, get_current_profile
+from app.api.deps import bearer_scheme, decode_admin_token, get_current_admin
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.admin import Admin
@@ -60,7 +60,7 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
             raise HTTPException(status_code=401, detail="Invalid username/email or password")
         try:
             password_hasher.verify(admin.password_hash, payload.password)
-        except (VerifyMismatchError, InvalidHashError, TypeError):
+        except (VerifyMismatchError, InvalidHashError, VerificationError, TypeError):
             raise HTTPException(status_code=401, detail="Invalid username/email or password")
         if password_hasher.check_needs_rehash(admin.password_hash):
             admin.password_hash = password_hasher.hash(payload.password)
@@ -86,7 +86,11 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail="Authentication service unavailable") from exc
     if response.status_code != 200:
-        detail = response.json().get("msg") or response.json().get("message") or "Invalid email or password"
+        try:
+            error_payload = response.json()
+        except ValueError:
+            error_payload = {}
+        detail = error_payload.get("msg") or error_payload.get("message") or "Invalid email or password"
         raise HTTPException(status_code=401, detail=detail)
     session = response.json()
     if not session.get("access_token") or not session.get("refresh_token"):
