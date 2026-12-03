@@ -146,6 +146,7 @@ async def assign_function(
         function_id=function.id, member_id=member.id, assigned_by=None, assigned_by_admin_id=admin.id
     )
     db.add(assignment)
+    await db.flush()
     record_admin_action(db, admin, "function.assignment.created", "function_assignment", assignment.id, {"function_key": function_key, "member_id": str(member.id)})
     await db.commit()
     await db.refresh(assignment)
