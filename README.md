@@ -116,8 +116,8 @@ Before changing a manually created database:
 3. Confirm that every object created by revisions 01–04 already exists, and that no incompatible rows or constraints would be overwritten.
 4. Only after that review, baseline the database at the last fully represented revision (`alembic stamp 20261203_04`), then run `alembic upgrade head` so revision 05 performs the additive reconciliation.
 
-Revision 05 preserves legacy `admin_audit_logs.actor_id` values and does not guess whether historical actor IDs refer to admins or members. It deactivates only admin rows that have no password hash; it does not generate or change passwords. Review the diff and take a backup before applying it.
+Revision 05 preserves legacy `admin_audit_logs.actor_id` values and does not guess whether historical actor IDs refer to admins or members. It does not change existing admin credentials or activation state. Legacy review/assignment columns remain available; new admin attribution is stored in separate nullable columns. The migration validates expected legacy tables and columns before applying changes. Review the diff and take a backup before applying it.
 
 Inspect migration state with `alembic current` and `alembic heads`. Do not use `alembic stamp` as a shortcut: it records migration history without applying schema changes and is only safe after the preflight above.
 
-For local Next.js development on port 4000, include `http://localhost:4000` in `CORS_ORIGINS` in the backend `.env`, then restart Uvicorn.
+For local Next.js development on port 5173 or 4000, include the exact browser origin in `CORS_ORIGINS` in the backend `.env` (the environment value overrides code defaults), then restart Uvicorn. Example: `CORS_ORIGINS=http://localhost:3000,http://localhost:4000,http://127.0.0.1:4000,http://localhost:5173`.
