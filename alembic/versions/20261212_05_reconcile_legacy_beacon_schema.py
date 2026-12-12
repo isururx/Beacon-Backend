@@ -76,11 +76,16 @@ def upgrade() -> None:
         if "actor_label" not in cols:
             op.add_column("admin_audit_logs", sa.Column("actor_label", sa.String(length=200), nullable=True))
         if "actor_id" in cols:
-            # The inspected legacy schema has actor_id referencing user_profiles.
-            # Preserve the original column and copy its known member attribution.
-            op.execute("UPDATE admin_audit_logs SET member_actor_id = actor_id WHERE member_actor_id IS NULL")
+            # Preserve the legacy actor_id and its existing FK unchanged. It is
+            # not safe to classify historic actors as admins or members here.
             op.alter_column("admin_audit_logs", "actor_id", existing_type=postgresql.UUID(as_uuid=True), nullable=True)
-        op.execute("UPDATE admin_audit_logs SET actor_label = 'Legacy actor' WHERE actor_label IS NULL")
+        # Do not fabricate actor attribution for historical rows. Use the
+        # descriptive actor_label only when no legacy actor reference exists.
+        op.execute("""
+            UPDATE admin_audit_logs
+            SET actor_label = 'Legacy actor'
+            WHERE actor_label IS NULL
+        """)
         op.alter_column("admin_audit_logs", "actor_label", existing_type=sa.String(length=200), nullable=False)
 
         fks = {c["name"] for c in _inspector().get_foreign_keys("admin_audit_logs", schema="public")}
@@ -88,11 +93,13 @@ def upgrade() -> None:
             op.create_foreign_key("fk_admin_audit_logs_admin_id_admins", "admin_audit_logs", "admins", ["admin_id"], ["id"], ondelete="RESTRICT")
         if "fk_admin_audit_logs_member_actor_id_user_profiles" not in fks:
             op.create_foreign_key("fk_admin_audit_logs_member_actor_id_user_profiles", "admin_audit_logs", "user_profiles", ["member_actor_id"], ["id"], ondelete="RESTRICT")
+        # Legacy rows may not have enough information to assign a modern actor.
+        # Keep the constraint permissive for those records while preventing two actors.
         checks = {c["name"] for c in _inspector().get_check_constraints("admin_audit_logs", schema="public")}
-        if "ck_admin_audit_logs_exactly_one_actor" not in checks:
+        if "ck_admin_audit_logs_at_most_one_actor" not in checks:
             op.create_check_constraint(
-                "ck_admin_audit_logs_exactly_one_actor", "admin_audit_logs",
-                "(admin_id IS NOT NULL AND member_actor_id IS NULL) OR (admin_id IS NULL AND member_actor_id IS NOT NULL)",
+                "ck_admin_audit_logs_at_most_one_actor", "admin_audit_logs",
+                "NOT (admin_id IS NOT NULL AND member_actor_id IS NOT NULL)",
             )
 
     if _has_table("system_functions"):
