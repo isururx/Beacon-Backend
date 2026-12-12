@@ -14,10 +14,7 @@ router = APIRouter()
 
 
 @router.get("/me")
-async def get_my_profile(
-    profile: UserProfile = Depends(get_current_profile),
-):
-    """Return the authenticated user's Beacon profile and current database-backed admin status."""
+async def get_my_profile(profile: UserProfile = Depends(get_current_profile)):
     return {
         "id": str(profile.id),
         "email": profile.email,
@@ -27,14 +24,41 @@ async def get_my_profile(
     }
 
 
-@router.post("/applications/me", response_model=MembershipApplicationRead, status_code=status.HTTP_201_CREATED)
+@router.post("/applications/me", response_model=MembershipApplicationRead)
 async def submit_my_application(
     payload: MembershipApplicationCreate,
     auth_user: dict = Depends(get_current_auth_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create once; retries return the existing pending/approved application."""
     auth_user_id = UUID(auth_user["id"])
     email = auth_user["email"].strip().lower()
+
+    profile = await db.get(UserProfile, auth_user_id)
+    full_name = " ".join(part for part in [payload.first_name, payload.middle_name, payload.last_name] if part)
+    if profile is None:
+        profile = UserProfile(
+            id=auth_user_id,
+            email=email,
+            name_with_initials=payload.name_with_initials,
+            first_name=payload.first_name,
+            middle_name=payload.middle_name,
+            last_name=payload.last_name,
+            full_name=full_name,
+            phone=payload.phone,
+            role=None,
+            account_status="active",
+        )
+        db.add(profile)
+        await db.flush()
+    else:
+        profile.email = email
+        profile.name_with_initials = payload.name_with_initials
+        profile.first_name = payload.first_name
+        profile.middle_name = payload.middle_name
+        profile.last_name = payload.last_name
+        profile.full_name = full_name
+        profile.phone = payload.phone
 
     latest = await db.scalar(
         select(MembershipApplication)
@@ -43,32 +67,16 @@ async def submit_my_application(
         .limit(1)
     )
     if latest and latest.status in {"pending", "approved"}:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="You already have an active or approved membership application.",
-        )
-
-    profile = await db.get(UserProfile, auth_user_id)
-    full_name = " ".join(part for part in [payload.first_name, payload.middle_name, payload.last_name] if part)
-    if profile is None:
-        profile = UserProfile(
-            id=auth_user_id, email=email, name_with_initials=payload.name_with_initials,
-            first_name=payload.first_name, middle_name=payload.middle_name, last_name=payload.last_name,
-            full_name=full_name, phone=payload.phone, role=None, account_status="active",
-        )
-        db.add(profile)
-        await db.flush()
-    else:
-        profile.name_with_initials = payload.name_with_initials
-        profile.first_name = payload.first_name
-        profile.middle_name = payload.middle_name
-        profile.last_name = payload.last_name
-        profile.full_name = full_name
-        profile.phone = payload.phone
+        await db.commit()
+        return latest
 
     application = MembershipApplication(
-        applicant_id=auth_user_id, student_id=payload.student_id, faculty=payload.faculty,
-        academic_year=payload.academic_year, motivation=payload.motivation, status="pending",
+        applicant_id=auth_user_id,
+        student_id=payload.student_id,
+        faculty=payload.faculty,
+        academic_year=payload.academic_year,
+        motivation=payload.motivation,
+        status="pending",
     )
     db.add(application)
     await db.commit()
