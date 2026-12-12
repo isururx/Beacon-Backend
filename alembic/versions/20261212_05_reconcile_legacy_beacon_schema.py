@@ -111,22 +111,27 @@ def upgrade() -> None:
         # review attribution is stored separately in reviewed_by_admin_id.
 
     if _has_table("admins"):
-        admin_indexes = _inspector().get_indexes("admins", schema="public")
+        # PostgreSQL's inspector may expose expression/partial unique indexes
+        # with dialect-specific metadata. Verify the actual catalog definitions
+        # instead of relying on SQLAlchemy's column_names/expressions shape.
+        admin_unique_indexes = op.get_bind().execute(sa.text("""
+            SELECT indexdef
+            FROM pg_indexes
+            WHERE schemaname = 'public' AND tablename = 'admins'
+              AND indexdef ILIKE 'CREATE UNIQUE INDEX%'
+        """)).scalars().all()
+        normalized_index_defs = [definition.lower().replace('"', '') for definition in admin_unique_indexes]
         username_index_ok = any(
-            item.get("unique")
-            and (
-                item.get("column_names") == ["username"]
-                or "lower((username)" in (item.get("expressions") or "")
-            )
-            for item in admin_indexes
+            " on public.admins " in definition
+            and "(username)" in definition
+            and "where" not in definition
+            for definition in normalized_index_defs
         )
         email_index_ok = any(
-            item.get("unique")
-            and (
-                item.get("column_names") == ["email"]
-                or "lower((email)" in (item.get("expressions") or "")
-            )
-            for item in admin_indexes
+            " on public.admins " in definition
+            and "(lower((email)::text))" in definition
+            and "where (email is not null)" in definition
+            for definition in normalized_index_defs
         )
         if not username_index_ok or not email_index_ok:
             raise RuntimeError(
@@ -192,13 +197,33 @@ def upgrade() -> None:
             op.create_foreign_key("fk_admin_audit_logs_admin_id_admins", "admin_audit_logs", "admins", ["admin_id"], ["id"], ondelete="RESTRICT")
         if "fk_admin_audit_logs_member_actor_id_user_profiles" not in fks:
             op.create_foreign_key("fk_admin_audit_logs_member_actor_id_user_profiles", "admin_audit_logs", "user_profiles", ["member_actor_id"], ["id"], ondelete="RESTRICT")
-        # Legacy rows may not have enough information to assign a modern actor.
-        # Keep the constraint permissive for those records while preventing two actors.
+        # Preserve legacy audit rows without inventing actor attribution. Require
+        # exactly one actor for new/current records only when resolvable; historical
+        # rows without an identifiable actor remain labelled as legacy.
         checks = {c["name"] for c in _inspector().get_check_constraints("admin_audit_logs", schema="public")}
-        if "ck_admin_audit_logs_at_most_one_actor" not in checks:
+        legacy_rows_without_actor = op.get_bind().execute(sa.text("""
+            SELECT EXISTS (
+                SELECT 1 FROM admin_audit_logs
+                WHERE admin_id IS NULL AND member_actor_id IS NULL
+            )
+        """)).scalar()
+        if legacy_rows_without_actor:
+            # Do not discard valid historical records or fabricate an actor. Keep
+            # the DB constraint aligned with current ORM writes via a NOT VALID
+            # check: existing legacy rows remain, while new/updated rows must
+            # satisfy the exactly-one-actor invariant.
+            op.execute(sa.text("""
+                ALTER TABLE admin_audit_logs
+                ADD CONSTRAINT ck_admin_audit_logs_exactly_one_actor
+                CHECK (
+                    (admin_id IS NOT NULL AND member_actor_id IS NULL)
+                    OR (admin_id IS NULL AND member_actor_id IS NOT NULL)
+                ) NOT VALID
+            """))
+        elif "ck_admin_audit_logs_exactly_one_actor" not in checks:
             op.create_check_constraint(
-                "ck_admin_audit_logs_at_most_one_actor", "admin_audit_logs",
-                "NOT (admin_id IS NOT NULL AND member_actor_id IS NOT NULL)",
+                "ck_admin_audit_logs_exactly_one_actor", "admin_audit_logs",
+                "(admin_id IS NOT NULL AND member_actor_id IS NULL) OR (admin_id IS NULL AND member_actor_id IS NOT NULL)",
             )
 
     if _has_table("system_functions"):
