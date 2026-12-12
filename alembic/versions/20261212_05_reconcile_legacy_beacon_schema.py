@@ -112,18 +112,28 @@ def upgrade() -> None:
         # review attribution is stored separately in reviewed_by_admin_id.
 
     if _has_table("admins"):
-        admin_indexes = {item["name"]: item for item in _inspector().get_indexes("admins", schema="public")}
-        admin_unique_indexes = [
-            item for item in admin_indexes.values()
-            if item.get("unique") and item.get("column_names") == ["username"]
-        ]
-        if not admin_unique_indexes:
-            raise RuntimeError("Expected unique admins.username index is missing; reconcile admin uniqueness manually.")
-        if not any(item.get("unique") and item.get("column_names") == ["email"] for item in admin_indexes.values()):
-            # A nullable, case-insensitive unique email constraint is represented
-            # as a partial expression index in the observed production schema.
-            if not any("lower((email)" in item.get("expressions", "") for item in admin_indexes.values()):
-                raise RuntimeError("Expected unique admins.email index is missing; reconcile admin uniqueness manually.")
+        admin_indexes = _inspector().get_indexes("admins", schema="public")
+        username_index_ok = any(
+            item.get("unique")
+            and (
+                item.get("column_names") == ["username"]
+                or "lower((username)" in (item.get("expressions") or "")
+            )
+            for item in admin_indexes
+        )
+        email_index_ok = any(
+            item.get("unique")
+            and (
+                item.get("column_names") == ["email"]
+                or "lower((email)" in (item.get("expressions") or "")
+            )
+            for item in admin_indexes
+        )
+        if not username_index_ok or not email_index_ok:
+            raise RuntimeError(
+                "Expected unique admin username/email indexes are missing; "
+                "reconcile admin uniqueness manually."
+            )
         cols = _columns("admins")
         # Preserve every existing administrator row and credential. Backfill
         # only nullable display/identifier fields, and do not touch is_active.
