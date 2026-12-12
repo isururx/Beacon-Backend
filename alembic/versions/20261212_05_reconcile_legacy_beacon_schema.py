@@ -179,8 +179,8 @@ def upgrade() -> None:
             )
             WHERE actor_label IS NULL
         """)
-        # Do not fabricate actor attribution for historical rows. Use the
-        # descriptive actor_label only when no legacy actor reference exists.
+        # Do not fabricate actor attribution for historical rows; label only
+        # those that cannot be resolved from either known actor relationship.
         op.execute("""
             UPDATE admin_audit_logs
             SET actor_label = 'Legacy actor'
