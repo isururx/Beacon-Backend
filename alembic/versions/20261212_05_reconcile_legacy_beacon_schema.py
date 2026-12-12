@@ -75,9 +75,8 @@ def upgrade() -> None:
             ):
                 raise RuntimeError("Unexpected function_assignments.assigned_by foreign key; reconcile manually.")
 
-        # The original FK on assigned_by still points to user_profiles.
-        # Admin assignments write assigned_by_admin_id, so allow assigned_by
-        # to be NULL while preserving all legacy values and the old FK.
+        # Preserve the existing member actor reference, while allowing
+        # admin-made assignments to leave this legacy column NULL.
         if "assigned_by" in cols:
             op.alter_column("function_assignments", "assigned_by", existing_type=postgresql.UUID(as_uuid=True), nullable=True)
         if "assigned_by_admin_id" not in cols:
