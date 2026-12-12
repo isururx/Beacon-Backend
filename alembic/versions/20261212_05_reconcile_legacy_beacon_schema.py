@@ -76,8 +76,9 @@ def upgrade() -> None:
         if "actor_label" not in cols:
             op.add_column("admin_audit_logs", sa.Column("actor_label", sa.String(length=200), nullable=True))
         if "actor_id" in cols:
-            # Retain actor_id as historical, uninterpreted data. It may identify an
-            # independent admin or a member; guessing would corrupt audit attribution.
+            # The inspected legacy schema has actor_id referencing user_profiles.
+            # Preserve the original column and copy its known member attribution.
+            op.execute("UPDATE admin_audit_logs SET member_actor_id = actor_id WHERE member_actor_id IS NULL")
             op.alter_column("admin_audit_logs", "actor_id", existing_type=postgresql.UUID(as_uuid=True), nullable=True)
         op.execute("UPDATE admin_audit_logs SET actor_label = 'Legacy actor' WHERE actor_label IS NULL")
         op.alter_column("admin_audit_logs", "actor_label", existing_type=sa.String(length=200), nullable=False)
