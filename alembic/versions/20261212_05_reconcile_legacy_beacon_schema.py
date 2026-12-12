@@ -90,6 +90,8 @@ def upgrade() -> None:
                     "fk_membership_applications_reviewed_by_admin_id_admins",
                     "membership_applications", "admins", ["reviewed_by_admin_id"], ["id"], ondelete="SET NULL",
                 )
+        # Preserve legacy reviewed_by -> user_profiles records. New admin
+        # review attribution is stored separately in reviewed_by_admin_id.
 
     if _has_table("admins"):
         cols = _columns("admins")
