@@ -103,3 +103,21 @@ VALUES (
 ```
 
 There is intentionally no public admin-registration endpoint. Set `is_active = FALSE` to revoke future requests immediately. Admin access tokens are checked against the database on every request.
+
+
+## Legacy database reconciliation (important)
+
+Some earlier Beacon environments created tables manually and have an empty `alembic_version` table. Do **not** run `alembic upgrade head` against such a database immediately: revisions 01–04 create tables that may already exist.
+
+Before changing a manually created database:
+
+1. Take a Supabase backup.
+2. Inspect `information_schema.columns`, constraints, and indexes for all Beacon tables and compare them with revisions 01–04 and the current models.
+3. Confirm that every object created by revisions 01–04 already exists, and that no incompatible rows or constraints would be overwritten.
+4. Only after that review, baseline the database at the last fully represented revision (`alembic stamp 20261203_04`), then run `alembic upgrade head` so revision 05 performs the additive reconciliation.
+
+Revision 05 preserves legacy `admin_audit_logs.actor_id` values and does not guess whether historical actor IDs refer to admins or members. It deactivates only admin rows that have no password hash; it does not generate or change passwords. Review the diff and take a backup before applying it.
+
+Inspect migration state with `alembic current` and `alembic heads`. Do not use `alembic stamp` as a shortcut: it records migration history without applying schema changes and is only safe after the preflight above.
+
+For local Next.js development on port 4000, include `http://localhost:4000` in `CORS_ORIGINS` in the backend `.env`, then restart Uvicorn.
