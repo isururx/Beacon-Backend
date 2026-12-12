@@ -116,6 +116,12 @@ def upgrade() -> None:
             # Preserve the legacy actor_id and its existing FK unchanged. It is
             # not safe to classify historic actors as admins or members here.
             op.alter_column("admin_audit_logs", "actor_id", existing_type=postgresql.UUID(as_uuid=True), nullable=True)
+            op.execute("""
+                UPDATE admin_audit_logs
+                SET member_actor_id = actor_id
+                WHERE member_actor_id IS NULL
+                  AND actor_id IN (SELECT id FROM user_profiles)
+            """)
         # Do not fabricate actor attribution for historical rows. Use the
         # descriptive actor_label only when no legacy actor reference exists.
         op.execute("""
