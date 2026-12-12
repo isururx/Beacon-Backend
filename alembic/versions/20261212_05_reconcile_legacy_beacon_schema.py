@@ -30,6 +30,39 @@ def _columns(name: str) -> set[str]:
 
 
 def upgrade() -> None:
+    # Fail fast on unsupported schema shapes rather than silently producing a
+    # partially reconciled database. This migration is for the inspected legacy
+    # Beacon layout; unexpected layouts must be reconciled explicitly.
+    required_tables = {
+        "admins", "user_profiles", "membership_applications",
+        "function_assignments", "system_functions", "admin_audit_logs",
+    }
+    missing_tables = required_tables - {
+        name for name in required_tables if _has_table(name)
+    }
+    if missing_tables:
+        raise RuntimeError(
+            "Cannot reconcile legacy Beacon schema; missing tables: "
+            + ", ".join(sorted(missing_tables))
+        )
+
+    expected_columns = {
+        "admins": {"id", "username", "full_name", "password_hash", "is_active"},
+        "user_profiles": {"id"},
+        "membership_applications": {"id", "applicant_id", "reviewed_by", "status"},
+        "function_assignments": {"id", "member_id", "function_id", "assigned_by"},
+        "system_functions": {"id", "key", "name", "description", "is_active"},
+        "admin_audit_logs": {"id", "actor_id", "action", "target_type"},
+    }
+    for table_name, expected in expected_columns.items():
+        actual = _columns(table_name)
+        missing = expected - actual
+        if missing:
+            raise RuntimeError(
+                f"Cannot reconcile public.{table_name}; missing expected legacy "
+                f"columns: {', '.join(sorted(missing))}"
+            )
+
     if _has_table("function_assignments"):
         cols = _columns("function_assignments")
         if "assigned_by" in cols:
