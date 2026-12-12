@@ -65,6 +65,16 @@ def upgrade() -> None:
 
     if _has_table("function_assignments"):
         cols = _columns("function_assignments")
+        if "assigned_by" in cols:
+            legacy_assigned_by_fk = {
+                item["name"]: item for item in _inspector().get_foreign_keys("function_assignments", schema="public")
+            }.get("function_assignments_assigned_by_fkey")
+            if legacy_assigned_by_fk and (
+                legacy_assigned_by_fk.get("referred_table") != "user_profiles"
+                or legacy_assigned_by_fk.get("constrained_columns") != ["assigned_by"]
+            ):
+                raise RuntimeError("Unexpected function_assignments.assigned_by foreign key; reconcile manually.")
+
         # The original FK on assigned_by still points to user_profiles.
         # Admin assignments write assigned_by_admin_id, so allow assigned_by
         # to be NULL while preserving all legacy values and the old FK.
@@ -81,6 +91,14 @@ def upgrade() -> None:
                 )
 
     if _has_table("membership_applications"):
+        legacy_reviewed_by_fk = {
+            item["name"]: item for item in _inspector().get_foreign_keys("membership_applications", schema="public")
+        }.get("membership_applications_reviewed_by_fkey")
+        if legacy_reviewed_by_fk and (
+            legacy_reviewed_by_fk.get("referred_table") != "user_profiles"
+            or legacy_reviewed_by_fk.get("constrained_columns") != ["reviewed_by"]
+        ):
+            raise RuntimeError("Unexpected membership_applications.reviewed_by foreign key; reconcile manually.")
         if "reviewed_by_admin_id" not in _columns("membership_applications"):
             op.add_column("membership_applications", sa.Column("reviewed_by_admin_id", postgresql.UUID(as_uuid=True), nullable=True))
         if _has_table("admins"):
@@ -106,6 +124,14 @@ def upgrade() -> None:
 
     if _has_table("admin_audit_logs"):
         cols = _columns("admin_audit_logs")
+        legacy_actor_fk = {
+            item["name"]: item for item in _inspector().get_foreign_keys("admin_audit_logs", schema="public")
+        }.get("admin_audit_logs_actor_id_fkey")
+        if legacy_actor_fk and (
+            legacy_actor_fk.get("referred_table") != "user_profiles"
+            or legacy_actor_fk.get("constrained_columns") != ["actor_id"]
+        ):
+            raise RuntimeError("Unexpected admin_audit_logs.actor_id foreign key; reconcile manually.")
         if "admin_id" not in cols:
             op.add_column("admin_audit_logs", sa.Column("admin_id", postgresql.UUID(as_uuid=True), nullable=True))
         if "member_actor_id" not in cols:
