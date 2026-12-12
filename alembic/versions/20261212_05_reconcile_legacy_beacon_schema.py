@@ -57,15 +57,14 @@ def upgrade() -> None:
 
     if _has_table("admins"):
         cols = _columns("admins")
+        # Preserve every existing administrator row and credential. Backfill
+        # only nullable display/identifier fields, and do not touch is_active.
         if "username" in cols:
             op.execute("UPDATE admins SET username = 'legacy-' || id::text WHERE username IS NULL OR btrim(username) = ''")
             op.alter_column("admins", "username", existing_type=sa.String(length=80), nullable=False)
         if "full_name" in cols:
             op.execute("UPDATE admins SET full_name = COALESCE(NULLIF(btrim(full_name), ''), COALESCE(NULLIF(username, ''), 'Administrator'))")
             op.alter_column("admins", "full_name", existing_type=sa.String(length=160), nullable=False)
-        if "password_hash" in cols:
-            # Never fabricate credentials. Accounts lacking a hash cannot authenticate.
-            op.execute("UPDATE admins SET is_active = FALSE WHERE password_hash IS NULL OR btrim(password_hash) = ''")
 
     if _has_table("admin_audit_logs"):
         cols = _columns("admin_audit_logs")
