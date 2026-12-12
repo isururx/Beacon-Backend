@@ -122,6 +122,15 @@ def upgrade() -> None:
                 WHERE member_actor_id IS NULL
                   AND actor_id IN (SELECT id FROM user_profiles)
             """)
+        op.execute("""
+            UPDATE admin_audit_logs
+            SET actor_label = COALESCE(
+                (SELECT full_name FROM admins WHERE admins.id = admin_audit_logs.admin_id),
+                (SELECT full_name FROM user_profiles WHERE user_profiles.id = admin_audit_logs.member_actor_id),
+                'Legacy actor'
+            )
+            WHERE actor_label IS NULL
+        """)
         # Do not fabricate actor attribution for historical rows. Use the
         # descriptive actor_label only when no legacy actor reference exists.
         op.execute("""
