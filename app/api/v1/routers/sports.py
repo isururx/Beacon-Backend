@@ -118,3 +118,10 @@ async def create_live_update(
     await db.commit()
     await db.refresh(row)
     return row
+
+
+@router.get("/admin/access")
+async def sports_management_access(
+    _actor: UserProfile | Admin = Depends(require_function("sports_content_management")),
+):
+    return {"allowed": True}
