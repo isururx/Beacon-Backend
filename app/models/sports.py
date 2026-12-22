@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, Integer, String, Text, UniqueConstraint, func
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -32,6 +32,7 @@ class SportsMatch(Base):
     faculty_b: Mapped[str | None] = mapped_column(String(160), nullable=True)
     score_a: Mapped[str | None] = mapped_column(String(80), nullable=True)
     score_b: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    faculty_points: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     match_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     venue: Mapped[str] = mapped_column(String(200), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="upcoming")
