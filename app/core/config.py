@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "Colombo Beacon API"
     APP_ENV: str = "development"
     API_V1_PREFIX: str = "/api/v1"
-    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:4000,http://127.0.0.1:4000,http://localhost:5173"
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     DATABASE_URL: str = ""
@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        return [origin.strip().rstrip("/") for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
 
 
 @lru_cache
