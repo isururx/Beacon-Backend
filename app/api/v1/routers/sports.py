@@ -73,12 +73,10 @@ async def create_match(
     actor: UserProfile | Admin = Depends(require_function("sports_content_management")),
     db: AsyncSession = Depends(get_db),
 ):
-    if payload.faculty_a.strip() == payload.faculty_b.strip():
-        raise HTTPException(status_code=422, detail="A faculty cannot play against itself")
     row = SportsMatch(**payload.model_dump(), status="upcoming")
     db.add(row)
     await db.flush()
-    db.add(_audit(actor, "sports.match.created", "sports_match", row.id, {"sport": row.sport, "category": row.category}))
+    db.add(_audit(actor, "sports.match.created", "sports_match", row.id, {"sport": row.sport, "venue": row.venue}))
     await db.commit()
     await db.refresh(row)
     return row
@@ -95,11 +93,31 @@ async def complete_match(
         raise HTTPException(status_code=404, detail="Match not found")
     if row.status == "completed":
         raise HTTPException(status_code=409, detail="Match is already completed")
-    row.score_a = payload.score_a
-    row.score_b = payload.score_b
-    row.notes = payload.notes if payload.notes is not None else row.notes
+
+    standings = await db.scalars(select(FacultyStanding).with_for_update())
+    standing_by_id = {standing.id: standing for standing in standings.all()}
+    submitted_ids = [item.faculty_id for item in payload.faculty_points]
+    if len(submitted_ids) != len(set(submitted_ids)):
+        raise HTTPException(status_code=422, detail="Duplicate faculty points were submitted")
+    if set(submitted_ids) != set(standing_by_id):
+        raise HTTPException(status_code=422, detail="Submit points for every current standings participant")
+
+    results = []
+    for item in payload.faculty_points:
+        standing = standing_by_id[item.faculty_id]
+        standing.men_points += item.men_points
+        standing.women_points += item.women_points
+        results.append({
+            "faculty_id": str(standing.id),
+            "faculty_name": standing.faculty_name,
+            "men_points": item.men_points,
+            "women_points": item.women_points,
+        })
+
+    row.faculty_points = results
     row.status = "completed"
-    db.add(_audit(actor, "sports.match.completed", "sports_match", row.id, {"score_a": row.score_a, "score_b": row.score_b}))
+    row.notes = payload.notes if payload.notes is not None else row.notes
+    db.add(_audit(actor, "sports.match.completed", "sports_match", row.id, {"faculty_points": results}))
     await db.commit()
     await db.refresh(row)
     return row
