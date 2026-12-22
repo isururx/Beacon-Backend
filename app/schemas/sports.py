@@ -22,17 +22,18 @@ class StandingUpdate(BaseModel):
 
 class MatchCreate(BaseModel):
     sport: str = Field(min_length=1, max_length=100)
-    category: str = Field(pattern="^(men|women)$")
-    faculty_a: str = Field(min_length=1, max_length=160)
-    faculty_b: str = Field(min_length=1, max_length=160)
     match_date: datetime
     venue: str = Field(min_length=1, max_length=200)
-    notes: str | None = None
+
+
+class FacultyMatchPoints(BaseModel):
+    faculty_id: UUID
+    men_points: int = Field(ge=0)
+    women_points: int = Field(ge=0)
 
 
 class MatchComplete(BaseModel):
-    score_a: str = Field(min_length=1, max_length=80)
-    score_b: str = Field(min_length=1, max_length=80)
+    faculty_points: list[FacultyMatchPoints] = Field(min_length=1)
     notes: str | None = None
 
 
@@ -40,11 +41,12 @@ class MatchRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     sport: str
-    category: str
-    faculty_a: str
-    faculty_b: str
+    category: str | None
+    faculty_a: str | None
+    faculty_b: str | None
     score_a: str | None
     score_b: str | None
+    faculty_points: list[dict] | None
     match_date: datetime
     venue: str
     status: str
