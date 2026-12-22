@@ -88,7 +88,7 @@ async def complete_match(
     actor: UserProfile | Admin = Depends(require_function("sports_content_management")),
     db: AsyncSession = Depends(get_db),
 ):
-    row = await db.get(SportsMatch, match_id)
+    row = await db.scalar(select(SportsMatch).where(SportsMatch.id == match_id).with_for_update())
     if row is None:
         raise HTTPException(status_code=404, detail="Match not found")
     if row.status == "completed":
