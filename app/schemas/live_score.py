@@ -21,8 +21,8 @@ class LiveScoreAdjust(BaseModel):
 
 
 class LiveScoreSet(BaseModel):
-    score_a: int = Field(ge=0, le=999)
-    score_b: int = Field(ge=0, le=999)
+    score_a: str = Field(min_length=1, max_length=40)
+    score_b: str = Field(min_length=1, max_length=40)
 
 
 class LiveScoreRead(BaseModel):
@@ -34,8 +34,8 @@ class LiveScoreRead(BaseModel):
     faculty_b_id: UUID
     faculty_a_name: str
     faculty_b_name: str
-    score_a: int
-    score_b: int
+    score_a: str
+    score_b: str
     venue: str
     is_active: bool
     updated_at: datetime
