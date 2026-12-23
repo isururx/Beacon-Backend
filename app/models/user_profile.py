@@ -23,3 +23,4 @@ class UserProfile(TimestampMixin, Base):
     # Organizational role is independent of system-administrator membership in admins.
     role: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     account_status: Mapped[str] = mapped_column(String(30), default="active", nullable=False)
+    must_change_password: Mapped[bool] = mapped_column(default=False, nullable=False)
