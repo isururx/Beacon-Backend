@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.models.admin import Admin, AdminAuditLog
 from app.models.membership_application import MembershipApplication
 from app.models.user_profile import UserProfile
+from app.services.email import send_email, smtp_is_configured
 
 router = APIRouter()
 
@@ -29,6 +30,10 @@ class MemberUpdate(BaseModel):
 
 class MemberStatusUpdate(BaseModel):
     account_status: str
+
+
+class EmailTestRequest(BaseModel):
+    recipient: str = Field(min_length=5, max_length=320)
 
 
 def member_payload(profile: UserProfile, application: MembershipApplication) -> dict:
@@ -163,3 +168,32 @@ async def send_member_password_reset(
     ))
     await db.commit()
     return {"message": "Password recovery email requested."}
+
+
+@router.post("/email/test")
+async def send_test_email(
+    payload: EmailTestRequest,
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    if not smtp_is_configured():
+        raise HTTPException(status_code=503, detail="Gmail SMTP is not configured on the backend")
+    recipient = payload.recipient.strip()
+    if "@" not in recipient or recipient.startswith("@") or recipient.endswith("@"):
+        raise HTTPException(status_code=422, detail="Enter a valid recipient email address")
+    try:
+        await send_email(
+            recipient,
+            "Colombo Beacon — SMTP test",
+            "This is a test email from Colombo Beacon. Gmail SMTP is configured and the backend can send email.",
+            "<p>This is a test email from <strong>Colombo Beacon</strong>.</p><p>Gmail SMTP is configured and the backend can send email.</p>",
+        )
+    except (OSError, RuntimeError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail="Unable to send the test email. Check the backend SMTP settings and Gmail App Password.") from exc
+    db.add(AdminAuditLog(
+        admin_id=admin.id, actor_label=admin.full_name,
+        action="system.smtp_test_email_sent", target_type="email",
+        target_id=recipient, details={"provider": "gmail_smtp"},
+    ))
+    await db.commit()
+    return {"message": f"Test email sent to {recipient}."}
