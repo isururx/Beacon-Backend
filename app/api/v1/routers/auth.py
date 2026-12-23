@@ -131,7 +131,43 @@ async def current_identity(
         "full_name": profile.full_name,
         "role": profile.role,
         "is_admin": False,
+        "must_change_password": profile.must_change_password,
     }
+
+
+class ChangeOwnPasswordRequest(BaseModel):
+    new_password: str = Field(min_length=12, max_length=256)
+
+
+@router.post("/change-temporary-password")
+async def change_temporary_password(
+    payload: ChangeOwnPasswordRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.api.deps import get_current_auth_user
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    user = await get_current_auth_user(credentials)
+    profile = await db.get(UserProfile, UUID(user["id"]))
+    if profile is None or profile.account_status != "active":
+        raise HTTPException(status_code=403, detail="An active Beacon profile is required")
+    if not profile.must_change_password:
+        raise HTTPException(status_code=409, detail="A temporary password change is not pending")
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.put(
+                f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/user",
+                headers={"apikey": settings.SUPABASE_ANON_KEY, "Authorization": f"Bearer {credentials.credentials}", "Content-Type": "application/json"},
+                json={"password": payload.new_password},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Password service unavailable") from exc
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Unable to update password. Please try again.")
+    profile.must_change_password = False
+    await db.commit()
+    return {"message": "Password changed successfully."}
 
 
 async def get_current_profile_from_token(token: str, db: AsyncSession) -> UserProfile:
