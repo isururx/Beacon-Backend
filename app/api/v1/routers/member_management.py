@@ -209,6 +209,7 @@ async def set_member_temporary_password(
         raise HTTPException(status_code=502, detail="Supabase could not update the member password")
 
     profile.must_change_password = True
+    await db.commit()
     try:
         await send_email(
             profile.email,
@@ -229,7 +230,6 @@ async def set_member_temporary_password(
             ),
         )
     except (OSError, RuntimeError, httpx.HTTPError) as exc:
-        await db.rollback()
         raise HTTPException(
             status_code=502,
             detail="The password was updated, but the email could not be sent. Contact the member securely before they sign in.",
