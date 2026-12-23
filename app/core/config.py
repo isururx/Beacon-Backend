@@ -10,6 +10,12 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:4000,http://127.0.0.1:4000,http://localhost:5173"
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_APP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "Colombo Beacon"
     DATABASE_URL: str = ""
     ADMIN_JWT_SECRET: str = ""
     ADMIN_JWT_EXPIRE_MINUTES: int = 480
