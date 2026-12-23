@@ -89,10 +89,13 @@ async def adjust_live_score(
     if row is None:
         raise HTTPException(status_code=404, detail="No active live score session found")
     field = "score_a" if payload.side == "a" else "score_b"
-    next_value = getattr(row, field) + payload.delta
+    current_value = getattr(row, field)
+    if not current_value.isdigit():
+        raise HTTPException(status_code=422, detail="Tap scoring requires a whole-number score. Use manual entry for this sport format.")
+    next_value = int(current_value) + payload.delta
     if next_value < 0 or next_value > 999:
         raise HTTPException(status_code=422, detail="Score must be between 0 and 999")
-    setattr(row, field, next_value)
+    setattr(row, field, str(next_value))
     row.updated_by = actor.id
     db.add(audit(actor, "live_score.adjusted", row, {"side": payload.side, "delta": payload.delta}))
     await db.commit()
