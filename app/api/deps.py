@@ -80,6 +80,8 @@ async def get_current_profile(
     profile = await db.get(UserProfile, UUID(auth_user["id"]))
     if profile is None or profile.account_status != "active":
         raise HTTPException(status_code=403, detail="An active Beacon profile is required")
+    if profile.must_change_password:
+        raise HTTPException(status_code=403, detail="You must change your temporary password before continuing")
     return profile
 
 
@@ -108,6 +110,8 @@ def require_function(function_key: str):
         profile = await db.get(UserProfile, UUID(user["id"]))
         if profile is None or profile.account_status != "active":
             raise HTTPException(status_code=403, detail="An active Beacon profile is required")
+        if profile.must_change_password:
+            raise HTTPException(status_code=403, detail="You must change your temporary password before continuing")
         assignment = await db.scalar(
             select(FunctionAssignment.id)
             .join(SystemFunction, SystemFunction.id == FunctionAssignment.function_id)
