@@ -36,6 +36,10 @@ class EmailTestRequest(BaseModel):
     recipient: str = Field(min_length=5, max_length=320)
 
 
+class TemporaryPasswordRequest(BaseModel):
+    temporary_password: str = Field(min_length=12, max_length=256)
+
+
 def member_payload(profile: UserProfile, application: MembershipApplication) -> dict:
     return {
         "id": str(profile.id),
@@ -168,6 +172,76 @@ async def send_member_password_reset(
     ))
     await db.commit()
     return {"message": "Password recovery email requested."}
+
+
+@router.post("/{member_id}/password")
+async def set_member_temporary_password(
+    member_id: UUID,
+    payload: TemporaryPasswordRequest,
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    profile = await db.get(UserProfile, member_id)
+    if profile is None or profile.role is None:
+        raise HTTPException(status_code=404, detail="Beacon member not found")
+    if profile.account_status != "active":
+        raise HTTPException(status_code=409, detail="Reactivate this member before changing their password")
+    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_ROLE_KEY:
+        raise HTTPException(status_code=503, detail="Supabase admin password service is not configured")
+    if not smtp_is_configured():
+        raise HTTPException(status_code=503, detail="Gmail SMTP is not configured")
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.put(
+                f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/admin/users/{member_id}",
+                headers={
+                    "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
+                    "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={"password": payload.temporary_password},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Supabase password service unavailable") from exc
+
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Supabase could not update the member password")
+
+    profile.must_change_password = True
+    try:
+        await send_email(
+            profile.email,
+            "Your Colombo Beacon temporary password",
+            (
+                f"Hello {profile.first_name},\n\n"
+                "An administrator has set a temporary password for your Colombo Beacon account.\n\n"
+                f"Temporary password: {payload.temporary_password}\n\n"
+                "Sign in using this password. You will be required to choose a new password before accessing your workspace. "
+                "Do not share this email. If you did not expect this change, contact the Colombo Beacon administrators."
+            ),
+            (
+                f"<p>Hello {profile.first_name},</p>"
+                "<p>An administrator has set a temporary password for your Colombo Beacon account.</p>"
+                f"<p><strong>Temporary password:</strong> <code>{payload.temporary_password}</code></p>"
+                "<p>Sign in using this password. You must choose a new password before accessing your workspace.</p>"
+                "<p>Do not share this email. If you did not expect this change, contact the Colombo Beacon administrators.</p>"
+            ),
+        )
+    except (OSError, RuntimeError, httpx.HTTPError) as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=502,
+            detail="The password was updated, but the email could not be sent. Contact the member securely before they sign in.",
+        ) from exc
+
+    db.add(AdminAuditLog(
+        admin_id=admin.id, actor_label=admin.full_name,
+        action="member.temporary_password_set", target_type="member",
+        target_id=str(member_id), details={"email": profile.email},
+    ))
+    await db.commit()
+    return {"message": f"Temporary password emailed to {profile.email}. The member must change it at next login."}
 
 
 @router.post("/email/test")
