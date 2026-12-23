@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
 from app.core.database import get_db
+from app.core.config import settings
 from app.models.admin import Admin, AdminAuditLog
 from app.models.membership_application import MembershipApplication
 from app.models.user_profile import UserProfile
@@ -129,3 +131,35 @@ async def update_member_status(
     ))
     await db.commit()
     return {"id": str(profile.id), "account_status": profile.account_status}
+
+
+
+@router.post("/{member_id}/password-reset")
+async def send_member_password_reset(
+    member_id: UUID,
+    _admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    profile = await db.get(UserProfile, member_id)
+    if profile is None or profile.role is None:
+        raise HTTPException(status_code=404, detail="Beacon member not found")
+    if not settings.SUPABASE_URL or not settings.SUPABASE_ANON_KEY:
+        raise HTTPException(status_code=503, detail="Password recovery is not configured")
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.post(
+                f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/recover",
+                headers={"apikey": settings.SUPABASE_ANON_KEY, "Content-Type": "application/json"},
+                json={"email": profile.email},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Password recovery service unavailable") from exc
+    if response.status_code not in {200, 201, 204}:
+        raise HTTPException(status_code=502, detail="Unable to send password recovery email")
+    db.add(AdminAuditLog(
+        admin_id=_admin.id, actor_label=_admin.full_name,
+        action="member.password_reset_requested", target_type="member",
+        target_id=str(member_id), details={"email": profile.email},
+    ))
+    await db.commit()
+    return {"message": "Password recovery email requested."}
