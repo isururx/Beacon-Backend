@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from html import escape
 from uuid import UUID
 
 import httpx
@@ -224,7 +225,7 @@ async def set_member_temporary_password(
             (
                 f"<p>Hello {profile.first_name},</p>"
                 "<p>An administrator has set a temporary password for your Colombo Beacon account.</p>"
-                f"<p><strong>Temporary password:</strong> <code>{payload.temporary_password}</code></p>"
+                f"<p><strong>Temporary password:</strong> <code>{escape(payload.temporary_password)}</code></p>"
                 "<p>Sign in using this password. You must choose a new password before accessing your workspace.</p>"
                 "<p>Do not share this email. If you did not expect this change, contact the Colombo Beacon administrators.</p>"
             ),
