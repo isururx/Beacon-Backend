@@ -136,7 +136,7 @@ async def current_identity(
 
 
 class ChangeOwnPasswordRequest(BaseModel):
-    new_password: str = Field(min_length=12, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
 
 
 @router.post("/change-temporary-password")
