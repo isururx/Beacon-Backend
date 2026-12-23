@@ -7,10 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_function
 from app.core.database import get_db
 from app.models.admin import Admin, AdminAuditLog
-from app.models.sports import FacultyStanding, SportsLiveUpdate, SportsMatch
+from app.models.sports import FacultyStanding, SportsMatch
 from app.models.user_profile import UserProfile
 from app.schemas.sports import (
-    LiveUpdateCreate, LiveUpdateRead, MatchComplete, MatchCreate, MatchRead,
+    MatchComplete, MatchCreate, MatchRead,
     StandingRead, StandingUpdate,
 )
 
@@ -41,12 +41,6 @@ async def public_matches(status_filter: str | None = None, db: AsyncSession = De
     if status_filter:
         query = query.where(SportsMatch.status == status_filter)
     rows = await db.scalars(query.order_by(SportsMatch.match_date.desc()))
-    return list(rows.all())
-
-
-@router.get("/live-updates", response_model=list[LiveUpdateRead])
-async def public_live_updates(db: AsyncSession = Depends(get_db)):
-    rows = await db.scalars(select(SportsLiveUpdate).order_by(SportsLiveUpdate.published_at.desc()))
     return list(rows.all())
 
 
@@ -118,21 +112,6 @@ async def complete_match(
     row.status = "completed"
     row.notes = payload.notes if payload.notes is not None else row.notes
     db.add(_audit(actor, "sports.match.completed", "sports_match", row.id, {"faculty_points": results}))
-    await db.commit()
-    await db.refresh(row)
-    return row
-
-
-@router.post("/admin/live-updates", response_model=LiveUpdateRead, status_code=status.HTTP_201_CREATED)
-async def create_live_update(
-    payload: LiveUpdateCreate,
-    actor: UserProfile | Admin = Depends(require_function("sports_content_management")),
-    db: AsyncSession = Depends(get_db),
-):
-    row = SportsLiveUpdate(**payload.model_dump())
-    db.add(row)
-    await db.flush()
-    db.add(_audit(actor, "sports.live_update.created", "sports_live_update", row.id, {"sport": row.sport, "status": row.status}))
     await db.commit()
     await db.refresh(row)
     return row
