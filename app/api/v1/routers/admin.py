@@ -2,10 +2,11 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_admin, require_function
+from app.api.deps import bearer_scheme, decode_admin_token, get_current_auth_user, require_admin, require_function
 from app.core.database import get_db
 from app.models.admin import Admin, AdminAuditLog
 from app.models.membership_application import MembershipApplication
@@ -185,6 +186,44 @@ async def remove_function_assignment(
     record_admin_action(db, _admin, "function.assignment.removed", "function_assignment", assignment.id, {"function_key": function_key, "member_id": str(member_id)})
     await db.delete(assignment)
     await db.commit()
+
+
+@router.get("/functions/{function_key}/access")
+async def get_member_function_access(
+    function_key: str,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return feature access without raising 403 for an unassigned member."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    claims = decode_admin_token(credentials.credentials)
+    if claims is not None:
+        try:
+            admin = await db.get(Admin, UUID(claims["sub"]))
+        except (ValueError, TypeError):
+            admin = None
+        if admin is None or not admin.is_active:
+            raise HTTPException(status_code=401, detail="Administrator account is inactive")
+        return {"allowed": True}
+
+    user = await get_current_auth_user(credentials)
+    profile = await db.get(UserProfile, UUID(user["id"]))
+    if profile is None or profile.account_status != "active":
+        raise HTTPException(status_code=403, detail="An active Beacon profile is required")
+
+    assignment = await db.scalar(
+        select(FunctionAssignment.id)
+        .join(SystemFunction, SystemFunction.id == FunctionAssignment.function_id)
+        .where(
+            FunctionAssignment.member_id == profile.id,
+            SystemFunction.key == function_key,
+            SystemFunction.is_active.is_(True),
+        )
+        .limit(1)
+    )
+    return {"allowed": assignment is not None}
 
 
 @router.get("/membership-applications", response_model=list[ApplicantSummary])
