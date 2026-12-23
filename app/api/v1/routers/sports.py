@@ -11,7 +11,7 @@ from app.models.sports import FacultyStanding, SportsMatch
 from app.models.user_profile import UserProfile
 from app.schemas.sports import (
     MatchComplete, MatchCreate, MatchRead,
-    StandingRead, StandingUpdate,
+    StandingRead, StandingUpdate, MatchUpdate,
 )
 
 router = APIRouter()
@@ -115,6 +115,90 @@ async def complete_match(
     await db.commit()
     await db.refresh(row)
     return row
+
+
+@router.put("/admin/matches/{match_id}", response_model=MatchRead)
+async def update_match(
+    match_id: UUID, payload: MatchUpdate,
+    actor: UserProfile | Admin = Depends(require_function("sports_content_management")),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await db.scalar(select(SportsMatch).where(SportsMatch.id == match_id).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Match not found")
+
+    if row.status == "completed":
+        if payload.faculty_points is None:
+            raise HTTPException(status_code=422, detail="Faculty points are required when editing a completed match")
+        standings = await db.scalars(select(FacultyStanding).with_for_update())
+        standing_by_id = {standing.id: standing for standing in standings.all()}
+        submitted_ids = [item.faculty_id for item in payload.faculty_points]
+        if len(submitted_ids) != len(set(submitted_ids)):
+            raise HTTPException(status_code=422, detail="Duplicate faculty points were submitted")
+        if set(submitted_ids) != set(standing_by_id):
+            raise HTTPException(status_code=422, detail="Submit points for every current standings participant")
+
+        previous = {UUID(item["faculty_id"]): item for item in (row.faculty_points or [])}
+        if set(previous) != set(standing_by_id):
+            raise HTTPException(status_code=409, detail="Previous event points do not match current standings participants")
+
+        results = []
+        for item in payload.faculty_points:
+            standing = standing_by_id[item.faculty_id]
+            old = previous[item.faculty_id]
+            standing.men_points += item.men_points - int(old["men_points"])
+            standing.women_points += item.women_points - int(old["women_points"])
+            if standing.men_points < 0 or standing.women_points < 0:
+                raise HTTPException(status_code=409, detail="Updated results would make a faculty total negative")
+            results.append({
+                "faculty_id": str(standing.id),
+                "faculty_name": standing.faculty_name,
+                "men_points": item.men_points,
+                "women_points": item.women_points,
+            })
+        row.faculty_points = results
+
+    row.sport = payload.sport
+    row.match_date = payload.match_date
+    row.venue = payload.venue
+    db.add(_audit(actor, "sports.match.updated", "sports_match", row.id, {
+        "sport": row.sport, "venue": row.venue, "status": row.status,
+    }))
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+@router.delete("/admin/matches/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_match(
+    match_id: UUID,
+    actor: UserProfile | Admin = Depends(require_function("sports_content_management")),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await db.scalar(select(SportsMatch).where(SportsMatch.id == match_id).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Match not found")
+
+    if row.status == "completed" and row.faculty_points:
+        standings = await db.scalars(select(FacultyStanding).with_for_update())
+        standing_by_id = {standing.id: standing for standing in standings.all()}
+        for item in row.faculty_points:
+            standing_id = UUID(item["faculty_id"])
+            standing = standing_by_id.get(standing_id)
+            if standing is None:
+                raise HTTPException(status_code=409, detail="A faculty from this event no longer exists")
+            men_total = standing.men_points - int(item["men_points"])
+            women_total = standing.women_points - int(item["women_points"])
+            if men_total < 0 or women_total < 0:
+                raise HTTPException(status_code=409, detail="Deleting this event would make a faculty total negative")
+            standing.men_points = men_total
+            standing.women_points = women_total
+
+    db.add(_audit(actor, "sports.match.deleted", "sports_match", row.id, {
+        "sport": row.sport, "status": row.status, "faculty_points_reverted": row.faculty_points or [],
+    }))
+    await db.delete(row)
+    await db.commit()
 
 
 @router.get("/admin/access")
