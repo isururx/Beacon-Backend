@@ -80,14 +80,25 @@ async def list_members(
     _admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.scalars(
-        select(UserProfile)
-        .where(UserProfile.role.is_not(None), UserProfile.account_status == "active")
+    result = await db.execute(
+        select(UserProfile, MembershipApplication.student_id)
+        .join(MembershipApplication, MembershipApplication.applicant_id == UserProfile.id)
+        .where(
+            UserProfile.role.is_not(None),
+            UserProfile.account_status == "active",
+            MembershipApplication.status == "approved",
+        )
         .order_by(UserProfile.full_name.asc())
     )
     return [
-        {"id": member.id, "full_name": member.full_name, "email": member.email, "role": member.role}
-        for member in result.all()
+        {
+            "id": member.id,
+            "full_name": member.full_name,
+            "email": member.email,
+            "role": member.role,
+            "student_id": student_id,
+        }
+        for member, student_id in result.all()
     ]
 
 @router.get("/functions", response_model=list[FunctionRead])
