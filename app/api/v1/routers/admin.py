@@ -188,6 +188,44 @@ async def remove_function_assignment(
     await db.commit()
 
 
+@router.get("/functions/access")
+async def get_member_function_accesses(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return all active feature assignments in one authenticated request."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    claims = decode_admin_token(credentials.credentials)
+    if claims is not None:
+        try:
+            admin = await db.get(Admin, UUID(claims["sub"]))
+        except (ValueError, TypeError):
+            admin = None
+        if admin is None or not admin.is_active:
+            raise HTTPException(status_code=401, detail="Administrator account is inactive")
+        keys = await db.scalars(select(SystemFunction.key).where(SystemFunction.is_active.is_(True)))
+        return {"allowed_functions": list(keys.all())}
+
+    user = await get_current_auth_user(credentials)
+    profile = await db.get(UserProfile, UUID(user["id"]))
+    if profile is None or profile.account_status != "active":
+        raise HTTPException(status_code=403, detail="An active Beacon profile is required")
+    if profile.must_change_password:
+        raise HTTPException(status_code=403, detail="You must change your temporary password before continuing")
+
+    keys = await db.scalars(
+        select(SystemFunction.key)
+        .join(FunctionAssignment, FunctionAssignment.function_id == SystemFunction.id)
+        .where(
+            FunctionAssignment.member_id == profile.id,
+            SystemFunction.is_active.is_(True),
+        )
+    )
+    return {"allowed_functions": list(keys.all())}
+
+
 @router.get("/functions/{function_key}/access")
 async def get_member_function_access(
     function_key: str,
