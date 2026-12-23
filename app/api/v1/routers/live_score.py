@@ -66,7 +66,8 @@ async def activate_live_score(
         faculty_a_id=payload.faculty_a_id, faculty_b_id=payload.faculty_b_id,
         faculty_a_name=by_id[payload.faculty_a_id].faculty_name,
         faculty_b_name=by_id[payload.faculty_b_id].faculty_name,
-        score_a=0, score_b=0, venue=payload.venue.strip(), is_active=True,
+        # Scores are VARCHAR to support sport-specific formats such as "142/4".
+        score_a="0", score_b="0", venue=payload.venue.strip(), is_active=True,
         updated_by=actor.id,
     )
     db.add(row)
