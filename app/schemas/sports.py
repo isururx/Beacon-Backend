@@ -37,6 +37,13 @@ class MatchComplete(BaseModel):
     notes: str | None = None
 
 
+class MatchUpdate(BaseModel):
+    sport: str = Field(min_length=1, max_length=100)
+    match_date: datetime
+    venue: str = Field(min_length=1, max_length=200)
+    faculty_points: list[FacultyMatchPoints] | None = None
+
+
 class MatchRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
