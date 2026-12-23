@@ -38,7 +38,7 @@ class EmailTestRequest(BaseModel):
 
 
 class TemporaryPasswordRequest(BaseModel):
-    temporary_password: str = Field(min_length=12, max_length=256)
+    temporary_password: str = Field(min_length=8, max_length=256)
 
 
 def member_payload(profile: UserProfile, application: MembershipApplication) -> dict:
