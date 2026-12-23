@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,8 +18,8 @@ class LiveScoreSession(Base):
     faculty_b_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("faculty_standings.id", ondelete="RESTRICT"), nullable=False)
     faculty_a_name: Mapped[str] = mapped_column(String(160), nullable=False)
     faculty_b_name: Mapped[str] = mapped_column(String(160), nullable=False)
-    score_a: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    score_b: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    score_a: Mapped[str] = mapped_column(String(40), nullable=False, default="0")
+    score_b: Mapped[str] = mapped_column(String(40), nullable=False, default="0")
     venue: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     updated_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
