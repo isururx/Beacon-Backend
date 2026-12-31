@@ -484,22 +484,20 @@ async def list_comments(article_id: UUID, db: AsyncSession = Depends(get_db)):
     article = await db.get(Article, article_id)
     if article is None or article.status != "published":
         raise HTTPException(404, "Article not found")
-    rows = (await db.scalars(
-        select(ArticleComment)
+    rows = (await db.execute(
+        select(ArticleComment, UserProfile)
+        .join(UserProfile, UserProfile.id == ArticleComment.author_id)
         .where(ArticleComment.article_id == article_id, ArticleComment.is_hidden.is_(False))
         .order_by(ArticleComment.created_at)
     )).all()
-    return [
-        {
-            "id": str(comment.id),
-            "parent_id": str(comment.parent_id) if comment.parent_id else None,
-            "body": comment.body,
-            "author_id": str(comment.author_id),
-            "created_at": comment.created_at.isoformat(),
-        }
-        for comment in rows
-    ]
-
+    return [{
+        "id": str(comment.id),
+        "parent_id": str(comment.parent_id) if comment.parent_id else None,
+        "body": comment.body,
+        "author_id": str(comment.author_id),
+        "author_name": author.full_name,
+        "created_at": comment.created_at.isoformat(),
+    } for comment, author in rows]
 
 @router.post("/{article_id}/comments")
 async def add_comment(
