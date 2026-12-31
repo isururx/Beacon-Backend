@@ -3,7 +3,7 @@ from typing import Optional
 from uuid import UUID, uuid4
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,8 @@ from app.core.database import get_db
 from app.models.article import Article, ArticleComment, ArticleCategory, ArticleTag
 from app.models.admin import Admin, AdminAuditLog
 from app.models.user_profile import UserProfile
+from app.models.system_function import FunctionAssignment, SystemFunction
+from app.services.email import send_email, smtp_is_configured
 
 router = APIRouter()
 
@@ -139,7 +141,7 @@ async def update_draft(article_id: UUID, payload: ArticleDraftInput, profile: Us
 
 
 @router.post("/{article_id}/submit")
-async def submit_article(article_id: UUID, profile: UserProfile = Depends(get_current_profile), db: AsyncSession = Depends(get_db)):
+async def submit_article(article_id: UUID, background_tasks: BackgroundTasks, profile: UserProfile = Depends(get_current_profile), db: AsyncSession = Depends(get_db)):
     article = await db.get(Article, article_id)
     if article is None or article.author_id != profile.id:
         raise HTTPException(404, "Article not found")
@@ -150,6 +152,15 @@ async def submit_article(article_id: UUID, profile: UserProfile = Depends(get_cu
     article.review_locked_by_admin_id = None
     article.review_locked_at = None
     await db.commit()
+    if smtp_is_configured():
+        reviewer_emails = await db.scalars(
+            select(UserProfile.email)
+            .join(FunctionAssignment, FunctionAssignment.member_id == UserProfile.id)
+            .join(SystemFunction, SystemFunction.id == FunctionAssignment.function_id)
+            .where(SystemFunction.key == "article_approval", SystemFunction.is_active.is_(True), UserProfile.account_status == "active")
+        )
+        for email in set(reviewer_emails.all()):
+            background_tasks.add_task(send_email, email, "New article awaiting review — Colombo Beacon", f"A new article \"{article.title}\" has been submitted and is waiting in the Beacon article review queue.")
     return article_data(article)
 
 
@@ -212,6 +223,15 @@ async def decide_article(article_id: UUID, payload: ReviewDecision, reviewer: Us
         article.status = "published"
         article.published_at = now
     await db.commit()
+    author = await db.get(UserProfile, article.author_id)
+    if author and smtp_is_configured():
+        if payload.decision == "approve":
+            subject = "Your article is published — Colombo Beacon"
+            body = f"Your article \"{article.title}\" has been approved and is now published on Colombo Beacon.\n\nVisit the Articles page to view and share it."
+        else:
+            subject = "Your article needs revision — Colombo Beacon"
+            body = f"Your article \"{article.title}\" was returned for revision.\n\nReviewer feedback: {payload.feedback}\n\nPlease update your draft and submit it again."
+        background_tasks.add_task(send_email, author.email, subject, body)
     return article_data(article)
 
 
