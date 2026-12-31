@@ -55,7 +55,7 @@ class CommentInput(BaseModel):
 
 def slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
-    return slug[:220] or "article"
+    return (slug[:220] if slug else f"entry-{uuid4().hex[:8]}")
 
 
 def article_data(article: Article) -> dict:
@@ -281,7 +281,10 @@ async def submit_article(
                 UserProfile.account_status == "active",
             )
         )
-        for email in set(emails.all()):
+        admin_emails = await db.scalars(select(Admin.email).where(Admin.is_active.is_(True), Admin.email.is_not(None)))
+        for email in set(emails.all()) | set(admin_emails.all()):
+            if not email:
+                continue
             background_tasks.add_task(
                 send_email,
                 email,
@@ -398,6 +401,7 @@ async def decide_article(
 
 @router.post("/scheduled/publish-due")
 async def publish_due_articles(
+    background_tasks: BackgroundTasks,
     _admin: Admin = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
@@ -412,6 +416,11 @@ async def publish_due_articles(
         article.status = "published"
         article.published_at = now
     await db.commit()
+    if smtp_is_configured():
+        for article in due:
+            author = await db.get(UserProfile, article.author_id)
+            if author:
+                background_tasks.add_task(send_email, author.email, "Your scheduled article is now live — Colombo Beacon", f'Your article "{article.title}" has now been published on Colombo Beacon.')
     return {"published_count": len(due), "article_ids": [str(article.id) for article in due]}
 
 
