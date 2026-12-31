@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_profile, require_function
 from app.core.database import get_db
-from app.models.article import Article, ArticleComment
+from app.models.article import Article, ArticleComment, ArticleCategory, ArticleTag
 from app.models.admin import Admin, AdminAuditLog
 from app.models.user_profile import UserProfile
 
@@ -33,6 +33,14 @@ class ReviewDecision(BaseModel):
     scheduled_at: Optional[datetime] = None
 
 
+class CategoryInput(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+
+
+class TagInput(BaseModel):
+    name: str = Field(min_length=2, max_length=60)
+
+
 class CommentInput(BaseModel):
     body: str = Field(min_length=1, max_length=5000)
     parent_id: Optional[UUID] = None
@@ -41,6 +49,19 @@ class CommentInput(BaseModel):
 def slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug[:220] or "article"
+
+
+def record_review(db: AsyncSession, reviewer: Admin | UserProfile, article: Article, action: str, details: dict | None = None) -> None:
+    is_admin = isinstance(reviewer, Admin)
+    db.add(AdminAuditLog(
+        admin_id=reviewer.id if is_admin else None,
+        member_actor_id=None if is_admin else reviewer.id,
+        actor_label=reviewer.full_name,
+        action=action,
+        target_type="article",
+        target_id=str(article.id),
+        details=details or {},
+    ))
 
 
 def article_data(article: Article) -> dict:
@@ -133,7 +154,7 @@ async def submit_article(article_id: UUID, profile: UserProfile = Depends(get_cu
 
 
 @router.get("/review-queue")
-async def review_queue(reviewer: UserProfile = Depends(require_function("article_approval")), db: AsyncSession = Depends(get_db)):
+async def review_queue(reviewer: Admin | UserProfile = Depends(require_function("article_approval")), db: AsyncSession = Depends(get_db)):
     items = (await db.scalars(select(Article).where(Article.status == "pending").order_by(Article.created_at))).all()
     return {"pending_count": len(items), "articles": [article_data(item) for item in items]}
 
