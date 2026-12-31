@@ -3,10 +3,13 @@ from typing import Literal, Optional
 from uuid import UUID, uuid4
 import re
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+import httpx
+
+from app.core.config import settings
 
 from app.api.deps import get_current_profile, require_admin, require_function
 from app.core.database import get_db
@@ -516,3 +519,41 @@ async def add_comment(
     await db.commit()
     await db.refresh(comment)
     return {"id": str(comment.id), "body": comment.body, "parent_id": str(comment.parent_id) if comment.parent_id else None}
+
+
+@router.post("/media")
+async def upload_article_media(
+    file: UploadFile = File(...),
+    profile: UserProfile = Depends(get_current_profile),
+):
+    """Upload an article image to the configured public Supabase Storage bucket."""
+    allowed_types = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
+    extension = allowed_types.get(file.content_type or "")
+    if not extension:
+        raise HTTPException(415, "Only JPG, PNG, WEBP and GIF images are supported")
+    content = await file.read(5 * 1024 * 1024 + 1)
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Article images must be 5 MB or smaller")
+    if not content:
+        raise HTTPException(422, "The selected image is empty")
+    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_ROLE_KEY:
+        raise HTTPException(503, "Article media storage is not configured")
+    bucket = settings.ARTICLE_MEDIA_BUCKET
+    object_name = f"articles/{profile.id}/{uuid4().hex}.{extension}"
+    endpoint = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/{bucket}/{object_name}"
+    headers = {
+        "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}",
+        "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
+        "Content-Type": file.content_type or "application/octet-stream",
+        "x-upsert": "false",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(endpoint, content=content, headers=headers)
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(502, "Image storage rejected the upload") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Could not reach article image storage") from exc
+    public_url = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/public/{bucket}/{object_name}"
+    return {"url": public_url, "path": object_name}
