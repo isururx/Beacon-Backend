@@ -249,7 +249,7 @@ async def unpublish_article(article_id: UUID, reason: str, reviewer: UserProfile
 
 
 @router.get("/{slug}/public")
-async def get_public_article(slug: str, db: AsyncSession = Depends(get_db)):
+async def get_public_article(slug: str, track_view: bool = True, db: AsyncSession = Depends(get_db)):
     article = await db.scalar(select(Article).where(Article.slug == slug, Article.status == "published"))
     if article is None:
         raise HTTPException(404, "Article not found")
