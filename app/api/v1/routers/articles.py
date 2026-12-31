@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_profile, require_function
 from app.core.database import get_db
 from app.models.article import Article, ArticleComment
+from app.models.admin import Admin, AdminAuditLog
 from app.models.user_profile import UserProfile
 
 router = APIRouter()
@@ -50,6 +51,8 @@ def article_data(article: Article) -> dict:
         "status": article.status, "is_anonymous": article.is_anonymous,
         "is_featured": article.is_featured, "view_count": article.view_count,
         "like_count": article.like_count, "review_feedback": article.review_feedback,
+        "reviewer_id": str(article.reviewer_id) if article.reviewer_id else None,
+        "reviewer_admin_id": str(article.reviewer_admin_id) if article.reviewer_admin_id else None,
         "scheduled_at": article.scheduled_at.isoformat() if article.scheduled_at else None,
         "published_at": article.published_at.isoformat() if article.published_at else None,
         "created_at": article.created_at.isoformat() if article.created_at else None,
@@ -123,6 +126,7 @@ async def submit_article(article_id: UUID, profile: UserProfile = Depends(get_cu
         raise HTTPException(409, "Article cannot be submitted in its current state")
     article.status = "pending"
     article.review_locked_by = None
+    article.review_locked_by_admin_id = None
     article.review_locked_at = None
     await db.commit()
     return article_data(article)
@@ -142,7 +146,12 @@ async def claim_review(article_id: UUID, reviewer: UserProfile = Depends(require
     now = datetime.now(timezone.utc)
     if article.review_locked_at and article.review_locked_at > now - timedelta(minutes=15) and article.review_locked_by != reviewer.id:
         raise HTTPException(409, "This article is currently being reviewed by another reviewer")
-    article.review_locked_by = reviewer.id
+    if isinstance(reviewer, Admin):
+        article.review_locked_by_admin_id = reviewer.id
+        article.review_locked_by = None
+    else:
+        article.review_locked_by = reviewer.id
+        article.review_locked_by_admin_id = None
     article.review_locked_at = now
     await db.commit()
     return {"locked": True, "expires_in_seconds": 900}
@@ -154,15 +163,20 @@ async def decide_article(article_id: UUID, payload: ReviewDecision, reviewer: Us
     if article is None or article.status != "pending":
         raise HTTPException(404, "Pending article not found")
     now = datetime.now(timezone.utc)
-    if article.review_locked_by != reviewer.id or not article.review_locked_at or article.review_locked_at <= now - timedelta(minutes=15):
+    owns_lock = (article.review_locked_by_admin_id == reviewer.id) if isinstance(reviewer, Admin) else (article.review_locked_by == reviewer.id)
+    if not owns_lock or not article.review_locked_at or article.review_locked_at <= now - timedelta(minutes=15):
         raise HTTPException(409, "An active review lock held by you is required")
     if payload.decision not in {"approve", "reject"}:
         raise HTTPException(422, "Decision must be approve or reject")
     if payload.content is not None:
         article.content = payload.content
-    article.reviewer_id = reviewer.id
+    article.reviewer_id = reviewer.id if isinstance(reviewer, UserProfile) else None
+    article.reviewer_admin_id = reviewer.id if isinstance(reviewer, Admin) else None
+    if payload.decision == "reject" and not (payload.feedback or "").strip():
+        raise HTTPException(422, "Feedback is required when rejecting an article")
     article.review_feedback = payload.feedback
     article.review_locked_by = None
+    article.review_locked_by_admin_id = None
     article.review_locked_at = None
     if payload.decision == "reject":
         article.status = "rejected"
@@ -227,8 +241,10 @@ async def add_comment(article_id: UUID, payload: CommentInput, profile: UserProf
     article = await db.get(Article, article_id)
     if article is None or article.status != "published":
         raise HTTPException(404, "Article not found")
-    if payload.parent_id and await db.get(ArticleComment, payload.parent_id) is None:
-        raise HTTPException(404, "Parent comment not found")
+    if payload.parent_id:
+        parent = await db.get(ArticleComment, payload.parent_id)
+        if parent is None or parent.article_id != article_id or parent.is_hidden:
+            raise HTTPException(404, "Parent comment not found")
     comment = ArticleComment(article_id=article_id, author_id=profile.id, parent_id=payload.parent_id, body=payload.body.strip())
     db.add(comment)
     await db.commit()
