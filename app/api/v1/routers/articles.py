@@ -5,12 +5,12 @@ import re
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, or_, select
+from sqlalchemy import delete, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_profile, require_function
 from app.core.database import get_db
-from app.models.article import Article, ArticleComment, ArticleCategory, ArticleTag
+from app.models.article import Article, ArticleComment, ArticleCategory, ArticleTag, ArticleTagLink
 from app.models.admin import Admin, AdminAuditLog
 from app.models.user_profile import UserProfile
 from app.models.system_function import FunctionAssignment, SystemFunction
