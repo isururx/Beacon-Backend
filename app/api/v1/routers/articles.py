@@ -176,7 +176,7 @@ async def public_articles(
     sort: str = Query(default="latest", pattern="^(latest|popular)$"),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(Article).where(Article.status == "published")
+    stmt = select(Article, UserProfile, ArticleCategory).join(UserProfile, UserProfile.id == Article.author_id).outerjoin(ArticleCategory, ArticleCategory.id == Article.category_id).where(Article.status == "published")
     if q:
         stmt = stmt.where(or_(Article.title.ilike(f"%{q}%"), Article.content.ilike(f"%{q}%")))
     if category_id:
@@ -184,8 +184,8 @@ async def public_articles(
     if featured:
         stmt = stmt.where(Article.is_featured.is_(True))
     stmt = stmt.order_by(Article.view_count.desc() if sort == "popular" else desc(Article.published_at))
-    rows = (await db.scalars(stmt.limit(60))).all()
-    return [article_data(article) for article in rows]
+    rows = (await db.execute(stmt.limit(60))).all()
+    return [{**article_data(article), "author_name": "Beacon Contributor" if article.is_anonymous else author.full_name, "category_name": category.name if category else None} for article, author, category in rows]
 
 
 @router.get("/mine")
@@ -438,13 +438,19 @@ async def get_public_article(
     track_view: bool = True,
     db: AsyncSession = Depends(get_db),
 ):
-    article = await db.scalar(select(Article).where(Article.slug == slug, Article.status == "published"))
-    if article is None:
+    row = (await db.execute(
+        select(Article, UserProfile, ArticleCategory)
+        .join(UserProfile, UserProfile.id == Article.author_id)
+        .outerjoin(ArticleCategory, ArticleCategory.id == Article.category_id)
+        .where(Article.slug == slug, Article.status == "published")
+    )).first()
+    if row is None:
         raise HTTPException(404, "Article not found")
+    article, author, category = row
     if track_view:
         article.view_count += 1
         await db.commit()
-    return article_data(article)
+    return {**article_data(article), "author_name": "Beacon Contributor" if article.is_anonymous else author.full_name, "category_name": category.name if category else None}
 
 
 @router.get("/{article_id}/comments")
