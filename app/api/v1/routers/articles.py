@@ -171,7 +171,7 @@ async def review_queue(reviewer: Admin | UserProfile = Depends(require_function(
 
 
 @router.post("/{article_id}/claim")
-async def claim_review(article_id: UUID, reviewer: UserProfile = Depends(require_function("article_approval")), db: AsyncSession = Depends(get_db)):
+async def claim_review(article_id: UUID, reviewer: Admin | UserProfile = Depends(require_function("article_approval")), db: AsyncSession = Depends(get_db)):
     article = await db.scalar(select(Article).where(Article.id == article_id).with_for_update())
     if article is None or article.status != "pending":
         raise HTTPException(404, "Pending article not found")
@@ -190,7 +190,7 @@ async def claim_review(article_id: UUID, reviewer: UserProfile = Depends(require
 
 
 @router.post("/{article_id}/decision")
-async def decide_article(article_id: UUID, payload: ReviewDecision, reviewer: UserProfile = Depends(require_function("article_approval")), db: AsyncSession = Depends(get_db)):
+async def decide_article(article_id: UUID, payload: ReviewDecision, background_tasks: BackgroundTasks, reviewer: Admin | UserProfile = Depends(require_function("article_approval")), db: AsyncSession = Depends(get_db)):
     article = await db.scalar(select(Article).where(Article.id == article_id).with_for_update())
     if article is None or article.status != "pending":
         raise HTTPException(404, "Pending article not found")
