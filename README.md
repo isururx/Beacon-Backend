@@ -161,3 +161,16 @@ Article images are uploaded through the authenticated `POST /api/v1/articles/med
 The endpoint accepts JPG, PNG, WEBP and GIF images up to 5 MB and stores each upload under an author-specific `articles/{member_id}/` prefix. Add the dependency from `requirements.txt` during deployment (`python-multipart`).
 
 | POST | `/articles/media` | Authenticated active member; image upload |
+
+### Scheduled publication automation
+
+The repository includes `.github/workflows/publish-scheduled-articles.yml`, which calls the due-publication endpoint every five minutes and can also be started manually. Configure these GitHub Actions repository secrets before enabling it:
+
+- `BEACON_API_URL`: backend origin, for example `https://api.example.com` (without `/api/v1`).
+- `BEACON_ADMIN_TOKEN`: a valid administrator bearer token.
+
+The workflow does not contain credentials in source control. Rotate the admin token if it is exposed, and use a dedicated low-privilege scheduler identity if the authentication system later supports service accounts.
+
+### Article reactions and moderation
+
+Revision `20261231_14` adds the `article_reactions` table. Apply it with `alembic upgrade head`. Members can toggle one like per published article. Reviewers assigned `article_approval` can feature/unfeature published articles, unpublish them with a reason, and hide comments. Comment replies use the existing `parent_id` relationship.
