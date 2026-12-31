@@ -196,7 +196,15 @@ async def my_articles(profile: UserProfile = Depends(get_current_profile), db: A
     rows = (await db.scalars(
         select(Article).where(Article.author_id == profile.id).order_by(desc(Article.updated_at))
     )).all()
-    return [article_data(article) for article in rows]
+    output = []
+    for article in rows:
+        tag_rows = (await db.execute(
+            select(ArticleTag.id, ArticleTag.name, ArticleTag.slug)
+            .join(ArticleTagLink, ArticleTagLink.tag_id == ArticleTag.id)
+            .where(ArticleTagLink.article_id == article.id)
+        )).all()
+        output.append({**article_data(article), "tags": [{"id": str(tag.id), "name": tag.name, "slug": tag.slug} for tag in tag_rows]})
+    return output
 
 
 @router.post("")
