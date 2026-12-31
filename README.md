@@ -121,3 +121,56 @@ Revision 05 preserves legacy `admin_audit_logs.actor_id` values and does not gue
 Inspect migration state with `alembic current` and `alembic heads`. Do not use `alembic stamp` as a shortcut: it records migration history without applying schema changes and is only safe after the preflight above.
 
 For local Next.js development on port 5173 or 4000, include the exact browser origin in `CORS_ORIGINS` in the backend `.env` (the environment value overrides code defaults), then restart Uvicorn. Example: `CORS_ORIGINS=http://localhost:3000,http://localhost:4000,http://127.0.0.1:4000,http://localhost:5173`.
+
+
+## Articles API
+
+The article workflow is exposed under `/api/v1/articles`.
+
+| Method | Endpoint | Access |
+| --- | --- | --- |
+| GET | `/articles` | Public published articles |
+| GET | `/articles/{slug}/public` | Public article detail |
+| GET | `/articles/categories` | Public active categories |
+| GET | `/articles/tags` | Public active tags |
+| GET | `/articles/mine` | Authenticated member |
+| POST | `/articles` | Authenticated member; creates a draft |
+| PUT | `/articles/{article_id}` | Article owner; draft or rejected only |
+| POST | `/articles/{article_id}/submit` | Article owner |
+| GET | `/articles/review-queue` | Admin or member assigned `article_approval` |
+| POST | `/articles/{article_id}/claim` | Admin or assigned reviewer |
+| POST | `/articles/{article_id}/decision` | Reviewer holding the active review lock |
+| POST | `/articles/categories` | Admin or assigned reviewer |
+| POST | `/articles/tags` | Admin or assigned reviewer |
+| POST | `/articles/scheduled/publish-due` | Administrator session; trusted scheduler target |
+
+Apply the article migrations with:
+
+```bash
+alembic upgrade head
+```
+
+The migration seeds the `article_approval` system function. Administrators can assign it to members through the existing admin function-assignment API. Article writing itself is available to every active member profile and does not require a feature assignment.
+
+Scheduled articles require a trusted recurring scheduler to call `POST /api/v1/articles/scheduled/publish-due` with an administrator bearer token. Scheduling a date alone does not start a background scheduler. Configure SMTP using the existing `SMTP_*` environment variables to enable reviewer and author email notifications.
+
+### Article image uploads
+
+Article images are uploaded through the authenticated `POST /api/v1/articles/media` endpoint. Configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `ARTICLE_MEDIA_BUCKET` (defaults to `article-media`). Create the `article-media` Supabase Storage bucket and set it to **public read** so published article images can be displayed. Keep the service-role key only in the backend environment; never expose it to the browser.
+
+The endpoint accepts JPG, PNG, WEBP and GIF images up to 5 MB and stores each upload under an author-specific `articles/{member_id}/` prefix. Add the dependency from `requirements.txt` during deployment (`python-multipart`).
+
+| POST | `/articles/media` | Authenticated active member; image upload |
+
+### Scheduled publication automation
+
+The repository includes `.github/workflows/publish-scheduled-articles.yml`, which calls the due-publication endpoint every five minutes and can also be started manually. Configure these GitHub Actions repository secrets before enabling it:
+
+- `BEACON_API_URL`: backend origin, for example `https://api.example.com` (without `/api/v1`).
+- `BEACON_ADMIN_TOKEN`: a valid administrator bearer token.
+
+The workflow does not contain credentials in source control. Rotate the admin token if it is exposed, and use a dedicated low-privilege scheduler identity if the authentication system later supports service accounts.
+
+### Article reactions and moderation
+
+Revision `20261231_14` adds the `article_reactions` table. Apply it with `alembic upgrade head`. Members can toggle one like per published article. Reviewers assigned `article_approval` can feature/unfeature published articles, unpublish them with a reason, and hide comments. Comment replies use the existing `parent_id` relationship.
