@@ -85,8 +85,10 @@ def article_data(article: Article) -> dict:
 
 
 async def validate_category_and_tags(payload: ArticleDraftInput, db: AsyncSession) -> None:
-    if payload.category_id and await db.get(ArticleCategory, payload.category_id) is None:
-        raise HTTPException(422, "Selected category does not exist")
+    if payload.category_id:
+        category = await db.get(ArticleCategory, payload.category_id)
+        if category is None or not category.is_active:
+            raise HTTPException(422, "Selected category is unavailable")
     unique_ids = set(payload.tag_ids)
     if unique_ids:
         valid_ids = set((await db.scalars(
@@ -371,6 +373,9 @@ async def decide_article(
         raise HTTPException(422, "Feedback is required when rejecting an article")
     if payload.scheduled_at and payload.scheduled_at.tzinfo is None:
         raise HTTPException(422, "Scheduled publication must include a timezone")
+    reviewed_content = payload.content if payload.content is not None else article.content
+    if payload.decision == "approve" and not reviewed_content.strip():
+        raise HTTPException(422, "An article must contain content before it can be approved")
     if payload.content is not None:
         article.content = payload.content
     article.reviewer_id = reviewer.id if isinstance(reviewer, UserProfile) else None
@@ -542,6 +547,15 @@ async def upload_article_media(
         raise HTTPException(413, "Article images must be 5 MB or smaller")
     if not content:
         raise HTTPException(422, "The selected image is empty")
+    # Do not trust the browser-supplied Content-Type: verify the actual file signature.
+    valid_signature = (
+        (extension == "jpg" and content.startswith(b"\\xff\\xd8\\xff"))
+        or (extension == "png" and content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        or (extension == "gif" and content[:6] in {b"GIF87a", b"GIF89a"})
+        or (extension == "webp" and len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP")
+    )
+    if not valid_signature:
+        raise HTTPException(415, "The uploaded file does not match its declared image format")
     if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_ROLE_KEY:
         raise HTTPException(503, "Article media storage is not configured")
     bucket = settings.ARTICLE_MEDIA_BUCKET
