@@ -564,3 +564,21 @@ async def upload_article_media(
     public_url = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/public/{bucket}/{object_name}"
     return {"url": public_url, "path": object_name}
 \n@router.get("/manage")\nasync def manage_articles(_reviewer: Admin | UserProfile = Depends(require_function("article_approval")), status: Optional[str] = None, db: AsyncSession = Depends(get_db)):\n    stmt = select(Article).order_by(desc(Article.updated_at)).limit(200)\n    if status:\n        stmt = stmt.where(Article.status == status)\n    return [article_data(article) for article in (await db.scalars(stmt)).all()]\n\n@router.patch("/{article_id}/featured")\nasync def set_article_featured(article_id: UUID, payload: dict, reviewer: Admin | UserProfile = Depends(require_function("article_approval")), db: AsyncSession = Depends(get_db)):\n    article = await db.get(Article, article_id)\n    if article is None or article.status != "published":\n        raise HTTPException(404, "Published article not found")\n    if not isinstance(payload.get("is_featured"), bool):\n        raise HTTPException(422, "is_featured must be a boolean")\n    article.is_featured = payload["is_featured"]\n    record_review(db, reviewer, article, "article.featured" if article.is_featured else "article.unfeatured")\n    await db.commit()\n    return article_data(article)\n\n@router.post("/{article_id}/like")\nasync def toggle_article_like(article_id: UUID, profile: UserProfile = Depends(get_current_profile), db: AsyncSession = Depends(get_db)):\n    article = await db.get(Article, article_id)\n    if article is None or article.status != "published":\n        raise HTTPException(404, "Article not found")\n    reaction = await db.scalar(select(ArticleReaction).where(ArticleReaction.article_id == article_id, ArticleReaction.member_id == profile.id))\n    if reaction:\n        await db.delete(reaction)\n        article.like_count = max(0, article.like_count - 1)\n        liked = False\n    else:\n        db.add(ArticleReaction(article_id=article_id, member_id=profile.id))\n        article.like_count += 1\n        liked = True\n    await db.commit()\n    return {"liked": liked, "like_count": article.like_count}\n\n@router.post("/comments/{comment_id}/hide")\nasync def hide_article_comment(comment_id: UUID, payload: dict, reviewer: Admin | UserProfile = Depends(require_function("article_approval")), db: AsyncSession = Depends(get_db)):\n    comment = await db.get(ArticleComment, comment_id)\n    if comment is None:\n        raise HTTPException(404, "Comment not found")\n    if not isinstance(payload.get("hidden"), bool):\n        raise HTTPException(422, "hidden must be a boolean")\n    comment.is_hidden = payload["hidden"]\n    article = await db.get(Article, comment.article_id)\n    if article:\n        record_review(db, reviewer, article, "article.comment_hidden" if comment.is_hidden else "article.comment_restored", {"comment_id": str(comment.id)})\n    await db.commit()\n    return {"id": str(comment.id), "hidden": comment.is_hidden}\n
+@router.get("/{article_id}/like-status")
+async def article_like_status(article_id: UUID, profile: UserProfile = Depends(get_current_profile), db: AsyncSession = Depends(get_db)):
+    article = await db.get(Article, article_id)
+    if article is None or article.status != "published":
+        raise HTTPException(404, "Article not found")
+    liked = await db.scalar(select(ArticleReaction.id).where(ArticleReaction.article_id == article_id, ArticleReaction.member_id == profile.id))
+    return {"liked": liked is not None, "like_count": article.like_count}
+
+@router.delete("/{article_id}")
+async def delete_own_article(article_id: UUID, profile: UserProfile = Depends(get_current_profile), db: AsyncSession = Depends(get_db)):
+    article = await db.get(Article, article_id)
+    if article is None or article.author_id != profile.id:
+        raise HTTPException(404, "Article not found")
+    if article.status not in {"draft", "rejected"}:
+        raise HTTPException(409, "Only draft or rejected articles can be deleted")
+    await db.delete(article)
+    await db.commit()
+    return {"deleted": True}
