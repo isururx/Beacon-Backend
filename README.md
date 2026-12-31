@@ -153,3 +153,11 @@ alembic upgrade head
 The migration seeds the `article_approval` system function. Administrators can assign it to members through the existing admin function-assignment API. Article writing itself is available to every active member profile and does not require a feature assignment.
 
 Scheduled articles require a trusted recurring scheduler to call `POST /api/v1/articles/scheduled/publish-due` with an administrator bearer token. Scheduling a date alone does not start a background scheduler. Configure SMTP using the existing `SMTP_*` environment variables to enable reviewer and author email notifications.
+
+### Article image uploads
+
+Article images are uploaded through the authenticated `POST /api/v1/articles/media` endpoint. Configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `ARTICLE_MEDIA_BUCKET` (defaults to `article-media`). Create the `article-media` Supabase Storage bucket and set it to **public read** so published article images can be displayed. Keep the service-role key only in the backend environment; never expose it to the browser.
+
+The endpoint accepts JPG, PNG, WEBP and GIF images up to 5 MB and stores each upload under an author-specific `articles/{member_id}/` prefix. Add the dependency from `requirements.txt` during deployment (`python-multipart`).
+
+| POST | `/articles/media` | Authenticated active member; image upload |
