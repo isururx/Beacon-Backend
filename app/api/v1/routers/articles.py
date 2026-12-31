@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_profile, require_function
+from app.api.deps import get_current_profile, require_admin, require_function
 from app.core.database import get_db
 from app.models.article import Article, ArticleComment, ArticleCategory, ArticleTag, ArticleTagLink
 from app.models.admin import Admin, AdminAuditLog
@@ -233,6 +233,25 @@ async def decide_article(article_id: UUID, payload: ReviewDecision, background_t
             body = f"Your article \"{article.title}\" was returned for revision.\n\nReviewer feedback: {payload.feedback}\n\nPlease update your draft and submit it again."
         background_tasks.add_task(send_email, author.email, subject, body)
     return article_data(article)
+
+
+@router.post("/scheduled/publish-due")
+async def publish_due_articles(_admin: Admin = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Publish approved articles whose scheduled publication time has arrived.
+
+    Invoke this endpoint from a trusted scheduler using an administrator access token.
+    """
+    now = datetime.now(timezone.utc)
+    due = (await db.scalars(
+        select(Article)
+        .where(Article.status == "scheduled", Article.scheduled_at <= now)
+        .with_for_update(skip_locked=True)
+    )).all()
+    for article in due:
+        article.status = "published"
+        article.published_at = now
+    await db.commit()
+    return {"published_count": len(due), "article_ids": [str(article.id) for article in due]}
 
 
 @router.post("/{article_id}/unpublish")
