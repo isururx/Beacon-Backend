@@ -104,7 +104,7 @@ def record_review(db: AsyncSession, reviewer: Admin | UserProfile, article: Arti
     db.add(AdminAuditLog(
         admin_id=reviewer.id if is_admin else None,
         member_actor_id=None if is_admin else reviewer.id,
-        actor_label=reviewer.full_name,
+        actor_label=reviewer.full_name[:200],
         action=action,
         target_type="article",
         target_id=str(article.id),
@@ -207,6 +207,8 @@ async def save_draft(
     )).all()
     if len(draft_ids) >= 3:
         raise HTTPException(409, "You have reached the default limit of 3 drafts")
+    if len(payload.title.strip()) < 3:
+        raise HTTPException(422, "Article title must contain at least 3 characters")
     await validate_category_and_tags(payload, db)
     article = Article(
         author_id=profile.id,
@@ -239,6 +241,8 @@ async def update_draft(
         raise HTTPException(404, "Article not found")
     if article.status not in {"draft", "rejected"}:
         raise HTTPException(409, "Only draft or rejected articles can be edited")
+    if len(payload.title.strip()) < 3:
+        raise HTTPException(422, "Article title must contain at least 3 characters")
     await validate_category_and_tags(payload, db)
     for key, value in payload.model_dump(exclude={"tag_ids"}).items():
         setattr(article, key, value)
@@ -361,6 +365,8 @@ async def decide_article(
     article.reviewer_id = reviewer.id if isinstance(reviewer, UserProfile) else None
     article.reviewer_admin_id = reviewer.id if isinstance(reviewer, Admin) else None
     article.review_feedback = payload.feedback
+    if payload.decision == "reject":
+        article.scheduled_at = None
     article.review_locked_by = None
     article.review_locked_by_admin_id = None
     article.review_locked_at = None
@@ -498,6 +504,8 @@ async def add_comment(
         parent = await db.get(ArticleComment, payload.parent_id)
         if parent is None or parent.article_id != article_id or parent.is_hidden:
             raise HTTPException(404, "Parent comment not found")
+    if not payload.body.strip():
+        raise HTTPException(422, "Comment cannot be empty")
     comment = ArticleComment(
         article_id=article_id,
         author_id=profile.id,
