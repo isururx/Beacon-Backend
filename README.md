@@ -121,3 +121,35 @@ Revision 05 preserves legacy `admin_audit_logs.actor_id` values and does not gue
 Inspect migration state with `alembic current` and `alembic heads`. Do not use `alembic stamp` as a shortcut: it records migration history without applying schema changes and is only safe after the preflight above.
 
 For local Next.js development on port 5173 or 4000, include the exact browser origin in `CORS_ORIGINS` in the backend `.env` (the environment value overrides code defaults), then restart Uvicorn. Example: `CORS_ORIGINS=http://localhost:3000,http://localhost:4000,http://127.0.0.1:4000,http://localhost:5173`.
+
+
+## Articles API
+
+The article workflow is exposed under `/api/v1/articles`.
+
+| Method | Endpoint | Access |
+| --- | --- | --- |
+| GET | `/articles` | Public published articles |
+| GET | `/articles/{slug}/public` | Public article detail |
+| GET | `/articles/categories` | Public active categories |
+| GET | `/articles/tags` | Public active tags |
+| GET | `/articles/mine` | Authenticated member |
+| POST | `/articles` | Authenticated member; creates a draft |
+| PUT | `/articles/{article_id}` | Article owner; draft or rejected only |
+| POST | `/articles/{article_id}/submit` | Article owner |
+| GET | `/articles/review-queue` | Admin or member assigned `article_approval` |
+| POST | `/articles/{article_id}/claim` | Admin or assigned reviewer |
+| POST | `/articles/{article_id}/decision` | Reviewer holding the active review lock |
+| POST | `/articles/categories` | Admin or assigned reviewer |
+| POST | `/articles/tags` | Admin or assigned reviewer |
+| POST | `/articles/scheduled/publish-due` | Administrator session; trusted scheduler target |
+
+Apply the article migrations with:
+
+```bash
+alembic upgrade head
+```
+
+The migration seeds the `article_approval` system function. Administrators can assign it to members through the existing admin function-assignment API. Article writing itself is available to every active member profile and does not require a feature assignment.
+
+Scheduled articles require a trusted recurring scheduler to call `POST /api/v1/articles/scheduled/publish-due` with an administrator bearer token. Scheduling a date alone does not start a background scheduler. Configure SMTP using the existing `SMTP_*` environment variables to enable reviewer and author email notifications.
