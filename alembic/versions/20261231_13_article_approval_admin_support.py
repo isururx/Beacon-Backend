@@ -24,7 +24,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(sa.text("DELETE FROM system_functions WHERE key = 'article_approval'"))
+    op.execute(sa.text("""
+        DELETE FROM system_functions
+        WHERE key = 'article_approval'
+          AND NOT EXISTS (
+              SELECT 1 FROM function_assignments
+              WHERE function_assignments.function_id = system_functions.id
+          )
+    """))
     op.drop_constraint("fk_articles_review_locked_by_admin_id_admins", "articles", type_="foreignkey")
     op.drop_constraint("fk_articles_reviewer_admin_id_admins", "articles", type_="foreignkey")
     op.drop_column("articles", "review_locked_by_admin_id")
